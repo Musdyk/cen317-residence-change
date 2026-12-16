@@ -6,31 +6,49 @@ const oturum = {
   get kullanici() {
     try { return JSON.parse(localStorage.getItem('kullanici')); } catch { return null; }
   },
-  kaydet(token, kullanici) {
+  // Tarayıcıda yalnızca arayüzün kullandığı alanlar tutulur; T.C. no ve adres yazılmaz.
+  kaydet(token, { ad, soyad, rol, aydinlatmaGerekli }) {
     localStorage.setItem('token', token);
-    localStorage.setItem('kullanici', JSON.stringify(kullanici));
+    localStorage.setItem('kullanici', JSON.stringify({ ad, soyad, rol, aydinlatmaGerekli }));
   },
-  cikis() {
+  cikis(hedef = 'login.html') {
     localStorage.removeItem('token');
     localStorage.removeItem('kullanici');
-    location.href = 'login.html';
+    location.href = hedef;
   },
 };
 
-// fetch sarmalayıcı: JSON gövde gönderir, token ekler, hata mesajını fırlatır.
+// Harita görüntüleri yurt dışındaki OpenStreetMap sunucularından geldiği için yalnızca izinle yüklenir.
+const haritaIzni = {
+  get var() { return localStorage.getItem('haritaIzni') === '1'; },
+  ver() { localStorage.setItem('haritaIzni', '1'); },
+  kaldir() { localStorage.removeItem('haritaIzni'); },
+};
+
+async function sunucuyaGit(yol, secenekler) {
+  try {
+    return await fetch(API + yol, secenekler);
+  } catch {
+    throw new Error('Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip yeniden deneyin.');
+  }
+}
+
+// fetch sarmalayıcı: JSON gövde gönderir, token ekler. Hatada err.detay sunucunun ek bilgisini taşır.
 async function api(yol, { method = 'GET', govde } = {}) {
   const headers = {};
   if (govde !== undefined) headers['Content-Type'] = 'application/json';
   if (oturum.token) headers.Authorization = `Bearer ${oturum.token}`;
 
-  const yanit = await fetch(API + yol, { method, headers, body: govde === undefined ? undefined : JSON.stringify(govde) });
+  const yanit = await sunucuyaGit(yol, { method, headers, body: govde === undefined ? undefined : JSON.stringify(govde) });
   const veri = yanit.headers.get('content-type')?.includes('json') ? await yanit.json() : null;
 
-  // Süresi dolmuş oturumda giriş sayfasına dön; giriş/kayıt isteğinin kendi 401'i ise ekranda hata olarak gösterilir.
+  // Süresi dolmuş oturumda giriş sayfasına dön; giriş isteğinin kendi 401'i ise ekranda hata olarak gösterilir.
   if (yanit.status === 401 && oturum.token && !yol.startsWith('/auth/giris')) oturum.cikis();
   if (!yanit.ok) {
-    const detay = Array.isArray(veri?.detay) ? ' (' + veri.detay.map((d) => d.mesaj).join(', ') + ')' : '';
-    throw new Error((veri?.hata || `İstek başarısız (${yanit.status})`) + detay);
+    const alanlar = Array.isArray(veri?.detay) ? veri.detay.map((d) => d.mesaj).join(' ') : '';
+    const err = new Error(alanlar || veri?.hata || `İstek başarısız (${yanit.status}).`);
+    err.detay = veri?.detay;
+    throw err;
   }
   return veri;
 }
@@ -38,39 +56,15 @@ async function api(yol, { method = 'GET', govde } = {}) {
 // Token gerektirdiği için PDF doğrudan bağlantıyla açılamaz; blob olarak alıp yeni sekmede açılır.
 async function pdfAc(belgeNo) {
   const sekme = window.open('', '_blank');
-  const yanit = await fetch(`${API}/belgeler/${encodeURIComponent(belgeNo)}/pdf`, {
-    headers: { Authorization: `Bearer ${oturum.token}` },
-  });
-  if (!yanit.ok) { sekme?.close(); alert('Belge açılamadı.'); return; }
-  const url = URL.createObjectURL(await yanit.blob());
-  if (sekme) sekme.location.href = url; else location.href = url;
-}
-
-function mesajGoster(el, metin, tur = 'hata') {
-  el.className = `mesaj ${tur} goster`;
-  el.textContent = metin;
-}
-
-function mesajGizle(el) {
-  el.className = 'mesaj';
-}
-
-// Giriş yapılmamışsa veya rol uymuyorsa yönlendirir; üst menüyü çizer.
-function sayfaHazirla({ rol } = {}) {
-  const k = oturum.kullanici;
-  if (!oturum.token || !k) { location.href = 'login.html'; return null; }
-  if (rol && k.rol !== rol) { location.href = k.rol === 'ADMIN' ? 'admin.html' : 'tracking.html'; return null; }
-
-  const sayfa = location.pathname.split('/').pop();
-  const baglantilar = k.rol === 'ADMIN'
-    ? [['admin.html', 'Başvurular'], ['verify.html', 'Belge Doğrula']]
-    : [['application.html', 'Yeni Başvuru'], ['tracking.html', 'Başvurularım'], ['verify.html', 'Belge Doğrula']];
-
-  document.querySelector('header').innerHTML = `
-    <span class="logo">İkametgâh Adres Değişikliği</span>
-    ${baglantilar.map(([href, ad]) => `<a href="${href}" class="${href === sayfa ? 'aktif' : ''}">${ad}</a>`).join('')}
-    <span class="kucuk" style="color:#fff">${kacis(k.ad)} ${kacis(k.soyad)}</span>
-    <button id="cikisBtn">Çıkış</button>`;
-  document.getElementById('cikisBtn').onclick = () => oturum.cikis();
-  return k;
+  try {
+    const yanit = await sunucuyaGit(`/belgeler/${encodeURIComponent(belgeNo)}/pdf`, {
+      headers: { Authorization: `Bearer ${oturum.token}` },
+    });
+    if (!yanit.ok) throw new Error('Belge açılamadı.');
+    const url = URL.createObjectURL(await yanit.blob());
+    if (sekme) sekme.location.href = url; else location.href = url;
+  } catch (err) {
+    sekme?.close();
+    throw err;
+  }
 }

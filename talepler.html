@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KVKK Talepleri | İkametgâh Adres Değişikliği</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header></header>
+
+  <main id="icerik" tabindex="-1">
+    <div class="sayfa-basi">
+      <h1>KVKK talepleri</h1>
+      <p>Talepler en geç 30 gün içinde yanıtlanmalıdır. Yanıt bekleyenler üsttedir.</p>
+    </div>
+    <div id="mesaj" class="mesaj"></div>
+    <div class="kart" id="liste"><p class="kucuk">Yükleniyor…</p></div>
+  </main>
+
+  <footer></footer>
+
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/arayuz.js"></script>
+  <script>
+    const mesaj = document.getElementById('mesaj');
+    const liste = document.getElementById('liste');
+    let talepler = [];
+
+    async function yukle() {
+      try {
+        talepler = await api('/kvkk/admin/talepler');
+        liste.innerHTML = talepler.length
+          ? talepler.map((t) => talepHtml(t, t.durum === 'ACIK' ? `<button type="button" class="mini" data-id="${t.id}">Yanıtla</button>` : '')).join('')
+          : '<p class="kucuk">Henüz talep yok.</p>';
+      } catch (err) { mesajGoster(mesaj, err.message); }
+    }
+
+    function yanitla(t) {
+      const duzeltme = t.tur === 'DUZELTME';
+      const d = pencereAc(`
+        <form>
+          <h2>${TALEP_TURU[t.tur]}</h2>
+          <p class="kucuk">${kacis(t.kisi.ad)} ${kacis(t.kisi.soyad)}, ${kacis(t.kisi.tcNo)}</p>
+          <p style="margin-top:8px;overflow-wrap:anywhere">${kacis(t.aciklama)}</p>
+          ${duzeltme ? `
+            <label for="yAd">Ad</label><input id="yAd" minlength="2" maxlength="60" required value="${kacis(t.kisi.ad)}">
+            <label for="ySoyad">Soyad</label><input id="ySoyad" minlength="2" maxlength="60" required value="${kacis(t.kisi.soyad)}">
+            <p class="kucuk">Değiştirirseniz kişinin kaydı yanıtla birlikte güncellenir.</p>` : ''}
+          <label for="yanit">Yanıt</label>
+          <textarea id="yanit" rows="4" maxlength="1000" required></textarea>
+          <div id="pMesaj" class="mesaj"></div>
+          <div class="satir"><button type="button" class="ikincil" data-kapat>Vazgeç</button><button type="submit">Yanıtı gönder</button></div>
+        </form>`);
+      const alan = (id) => d.querySelector(`#${id}`);
+      d.querySelector('form').onsubmit = (e) => {
+        e.preventDefault();
+        const govde = { yanit: alan('yanit').value };
+        if (duzeltme) {
+          const yeni = { ad: alan('yAd').value.trim(), soyad: alan('ySoyad').value.trim() };
+          if (yeni.ad !== t.kisi.ad || yeni.soyad !== t.kisi.soyad) govde.duzeltme = yeni;
+        }
+        mesgul(e.submitter, async () => {
+          try {
+            await api(`/kvkk/admin/talepler/${t.id}`, { method: 'PATCH', govde });
+            d.close();
+            mesajGoster(mesaj, 'Yanıt kaydedildi.', 'basari');
+            await yukle();
+          } catch (err) { mesajGoster(alan('pMesaj'), err.message); }
+        });
+      };
+    }
+
+    liste.addEventListener('click', (e) => {
+      const t = talepler.find((x) => x.id === Number(e.target.dataset.id));
+      if (t) yanitla(t);
+    });
+
+    if (sayfaHazirla({ rol: 'ADMIN' })) yukle();
+  </script>
+</body>
+</html>

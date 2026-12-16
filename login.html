@@ -7,100 +7,116 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header><span class="logo">İkametgâh Adres Değişikliği</span><a href="verify.html">Belge Doğrula</a></header>
+  <header></header>
 
-  <main>
-    <div class="kart dar">
-      <h2 id="baslik">Giriş Yap</h2>
-      <div id="acikOturum" class="mesaj bilgi" hidden></div>
-      <div id="mesaj" class="mesaj"></div>
+  <main id="icerik" tabindex="-1">
+    <div class="dar">
+      <div id="acikOturum" class="kart" hidden></div>
 
-      <form id="girisForm">
-        <label for="tcNo">T.C. Kimlik No</label>
-        <input id="tcNo" inputmode="numeric" maxlength="11" required autocomplete="username">
-        <label for="sifre">Şifre</label>
-        <input id="sifre" type="password" required autocomplete="current-password">
-        <div class="satir"><button type="submit">Giriş Yap</button></div>
-      </form>
+      <div class="kart">
+        <h1 id="baslik">Giriş yapın</h1>
+        <p class="kucuk" id="aciklama">Adres değişikliği bildirmek ve başvurunuzu izlemek için giriş yapın.</p>
+        <div id="mesaj" class="mesaj"></div>
 
-      <form id="kayitForm" hidden>
-        <label for="kTcNo">T.C. Kimlik No</label>
-        <input id="kTcNo" inputmode="numeric" maxlength="11" required>
-        <div class="izgara">
-          <div><label for="kAd">Ad</label><input id="kAd" required></div>
-          <div><label for="kSoyad">Soyad</label><input id="kSoyad" required></div>
+        <form id="girisForm">
+          <label for="tcNo">T.C. Kimlik No</label>
+          <input id="tcNo" inputmode="numeric" maxlength="11" pattern="\d{11}" title="11 haneli T.C. Kimlik No" required autocomplete="username">
+          <label for="sifre">Şifre</label>
+          <input id="sifre" type="password" required autocomplete="current-password">
+          <div class="satir"><button type="submit" class="tam">Giriş yap</button></div>
+        </form>
+
+        <form id="kayitForm" hidden>
+          <label for="kTcNo">T.C. Kimlik No</label>
+          <input id="kTcNo" inputmode="numeric" maxlength="11" pattern="\d{11}" title="11 haneli T.C. Kimlik No" required autocomplete="username">
+          <label for="kAd">Ad</label>
+          <input id="kAd" minlength="2" maxlength="60" required autocomplete="given-name">
+          <label for="kSoyad">Soyad</label>
+          <input id="kSoyad" minlength="2" maxlength="60" required autocomplete="family-name">
+          <label for="kSifre">Şifre (en az 8 karakter)</label>
+          <input id="kSifre" type="password" minlength="8" required autocomplete="new-password">
+          <label class="onay"><input type="checkbox" id="kAydinlatma" required><span><a href="kvkk.html" target="_blank">KVKK aydınlatma metnini</a> okudum.</span></label>
+          <div class="satir"><button type="submit" class="tam">Kayıt ol</button></div>
+        </form>
+
+        <div class="satir">
+          <button type="button" class="baglanti" id="sifreGoster" aria-pressed="false">Şifreyi göster</button>
+          <button type="button" class="baglanti sag" id="degistir">Hesap oluştur</button>
         </div>
-        <label for="kEposta">E-posta (isteğe bağlı)</label>
-        <input id="kEposta" type="email">
-        <label for="kSifre">Şifre (en az 8 karakter)</label>
-        <input id="kSifre" type="password" minlength="8" required autocomplete="new-password">
-        <div class="satir"><button type="submit">Kayıt Ol</button></div>
-      </form>
-
-      <p class="kucuk"><a href="#" id="degistir">Hesabınız yok mu? Kayıt olun</a></p>
+      </div>
     </div>
   </main>
 
+  <footer></footer>
+
   <script src="js/data.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/arayuz.js"></script>
   <script>
-    const mesaj = document.getElementById('mesaj');
-    const girisForm = document.getElementById('girisForm');
-    const kayitForm = document.getElementById('kayitForm');
+    cerceveCiz();
 
-    function yonlendir({ token, kullanici }) {
-      oturum.kaydet(token, kullanici);
+    const el = (id) => document.getElementById(id);
+    const mesaj = el('mesaj');
+    if (new URLSearchParams(location.search).has('silindi')) mesajGoster(mesaj, 'Hesabınız ve tüm verileriniz silindi.', 'basari');
+
+    function anaSayfayaGit(kullanici) {
       location.href = kullanici.rol === 'ADMIN' ? 'admin.html' : 'tracking.html';
     }
 
     // Açık oturum varsa otomatik yönlendirme yapılmaz; kullanıcı devam etmeyi veya başka hesapla girmeyi seçer.
-    if (oturum.token && oturum.kullanici) {
-      const k = oturum.kullanici;
-      const kutu = document.getElementById('acikOturum');
-      kutu.hidden = false;
-      kutu.classList.add('goster');
-      kutu.innerHTML = `Bu tarayıcıda <b>${kacis(k.ad)} ${kacis(k.soyad)}</b> (${k.rol === 'ADMIN' ? 'yönetici' : 'vatandaş'}) olarak açık bir oturum var.
-        <div class="satir" style="margin-top:8px"><button type="button" id="devamBtn">Devam Et</button>
-        <button type="button" class="ikincil" id="kapatBtn">Oturumu Kapat</button></div>`;
-      document.getElementById('devamBtn').onclick = () => yonlendir({ token: oturum.token, kullanici: k });
-      document.getElementById('kapatBtn').onclick = () => oturum.cikis();
+    const k = oturum.kullanici;
+    if (oturum.token && k) {
+      el('acikOturum').hidden = false;
+      el('acikOturum').innerHTML = `
+        <p><strong>${kacis(k.ad)} ${kacis(k.soyad)}</strong> olarak oturumunuz açık.</p>
+        <div class="satir"><button type="button" id="devamBtn">Devam et</button>
+        <button type="button" class="ikincil" id="kapatBtn">Oturumu kapat</button></div>`;
+      el('devamBtn').onclick = () => anaSayfayaGit(k);
+      el('kapatBtn').onclick = () => oturum.cikis();
     }
 
-    document.getElementById('degistir').onclick = (e) => {
-      e.preventDefault();
-      const kayitta = kayitForm.hidden;
-      kayitForm.hidden = !kayitta;
-      girisForm.hidden = kayitta;
-      document.getElementById('baslik').textContent = kayitta ? 'Kayıt Ol' : 'Giriş Yap';
-      e.target.textContent = kayitta ? 'Zaten hesabınız var mı? Giriş yapın' : 'Hesabınız yok mu? Kayıt olun';
+    el('degistir').onclick = () => {
+      const kayit = el('kayitForm').hidden;
+      el('kayitForm').hidden = !kayit;
+      el('girisForm').hidden = kayit;
+      el('baslik').textContent = kayit ? 'Hesap oluşturun' : 'Giriş yapın';
+      el('aciklama').textContent = kayit
+        ? 'Kayıttan sonra hemen adres değişikliği başvurusu yapabilirsiniz.'
+        : 'Adres değişikliği bildirmek ve başvurunuzu izlemek için giriş yapın.';
+      el('degistir').textContent = kayit ? 'Giriş ekranına dön' : 'Hesap oluştur';
       mesajGizle(mesaj);
+      el(kayit ? 'kTcNo' : 'tcNo').focus();
     };
 
-    girisForm.onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        yonlendir(await api('/auth/giris', {
-          method: 'POST',
-          govde: { tcNo: tcNo.value.trim(), sifre: sifre.value },
-        }));
-      } catch (err) { mesajGoster(mesaj, err.message); }
+    el('sifreGoster').onclick = () => {
+      const goster = el('sifre').type === 'password';
+      for (const id of ['sifre', 'kSifre']) el(id).type = goster ? 'text' : 'password';
+      el('sifreGoster').textContent = goster ? 'Şifreyi gizle' : 'Şifreyi göster';
+      el('sifreGoster').setAttribute('aria-pressed', goster);
     };
 
-    kayitForm.onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        yonlendir(await api('/auth/kayit', {
-          method: 'POST',
-          govde: {
-            tcNo: kTcNo.value.trim(),
-            ad: kAd.value,
-            soyad: kSoyad.value,
-            eposta: kEposta.value || undefined,
-            sifre: kSifre.value,
-          },
-        }));
-      } catch (err) { mesajGoster(mesaj, err.message); }
-    };
+    function gonder(form, yol, govde) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        mesajGizle(mesaj);
+        mesgul(e.submitter, async () => {
+          try {
+            const { token, kullanici } = await api(yol, { method: 'POST', govde: govde() });
+            oturum.kaydet(token, kullanici);
+            anaSayfayaGit(kullanici);
+          } catch (err) { mesajGoster(mesaj, err.message); }
+        });
+      };
+    }
+
+    gonder(el('girisForm'), '/auth/giris', () => ({ tcNo: el('tcNo').value, sifre: el('sifre').value }));
+    gonder(el('kayitForm'), '/auth/kayit', () => ({
+      tcNo: el('kTcNo').value,
+      ad: el('kAd').value,
+      soyad: el('kSoyad').value,
+      sifre: el('kSifre').value,
+      aydinlatmaOkundu: el('kAydinlatma').checked,
+    }));
   </script>
 </body>
 </html>

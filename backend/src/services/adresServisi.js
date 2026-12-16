@@ -33,8 +33,11 @@ async function adresDogrula({ adresKodu, enlem, boylam }) {
   const bolum = await prisma.bagimsizBolum.findUnique({ where: { adresKodu }, include: BOLUM_DETAY });
   if (!bolum) throw new HttpError(422, 'Adres kodu kayıtlı bir adrese ait değil.');
 
+  // Yalnızca biri gelirse mesafe denetimi sessizce atlanmasın.
+  if ((enlem == null) !== (boylam == null)) throw new HttpError(400, 'Enlem ve boylam birlikte gönderilmeli.');
+
   let mesafe = null;
-  if (enlem != null && boylam != null) {
+  if (enlem != null) {
     mesafe = Math.round(mesafeMetre(enlem, boylam, bolum.bina.enlem, bolum.bina.boylam));
     if (mesafe > config.maxKonumSapmasiM) {
       throw new HttpError(422, 'Haritada işaretlenen konum seçilen binayla uyuşmuyor.', {

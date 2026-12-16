@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { z } = require('zod');
 const prisma = require('../db');
 const { girisGerekli, rolGerekli } = require('../middleware/auth');
+const { maskeleTc } = require('../utils/yardimci');
 const { DURUM, BASVURU_DETAY, basvuruCiktisi, durumDegistir } = require('../services/basvuruServisi');
 
 const router = Router();
@@ -12,7 +13,7 @@ router.get('/basvurular', async (req, res) => {
   const { durum, sayfa, boyut, ara } = z
     .object({
       durum: z.nativeEnum(DURUM).optional(),
-      sayfa: z.coerce.number().int().min(1).default(1),
+      sayfa: z.coerce.number().int().min(1).max(1000000).default(1),
       boyut: z.coerce.number().int().min(1).max(100).default(20),
       ara: z.string().trim().optional(),
     })
@@ -38,7 +39,13 @@ router.get('/basvurular', async (req, res) => {
       take: boyut,
     }),
   ]);
-  res.json({ toplam, sayfa, boyut, kayitlar: basvurular.map(basvuruCiktisi) });
+  // Listede yalnızca ayırt etmeye yetecek bilgi verilir. Tam T.C. no, önceki adres ve geçmiş
+  // GET /api/basvurular/:takipNo ile açılır ve o erişim kaydedilir.
+  const kayitlar = basvurular.map((b) => {
+    const { eskiAdres, gecmis, ...k } = basvuruCiktisi(b);
+    return { ...k, basvuran: { ad: b.kullanici.ad, soyad: b.kullanici.soyad, tcNo: maskeleTc(b.kullanici.tcNo) } };
+  });
+  res.json({ toplam, sayfa, boyut, kayitlar });
 });
 
 // Panelin üstündeki sayaçlar için.

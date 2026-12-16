@@ -54,6 +54,14 @@ async function basvuruGetir(takipNo) {
   return b;
 }
 
+// Daire satırını işlem bitene kadar kilitler: aynı daire için gelen istekler sırayla işlenir.
+const bolumKilitle = (tx, bolumId) => tx.$queryRaw`SELECT id FROM "BagimsizBolum" WHERE id = ${bolumId} FOR UPDATE`;
+
+// Bir dairede tek kişi kayıtlı olabilir.
+async function baskaSakinVarMi(tx, bolumId, kullaniciId) {
+  return (await tx.kullanici.count({ where: { mevcutBolumId: bolumId, id: { not: kullaniciId } } })) > 0;
+}
+
 async function basvuruOlustur(kullaniciId, { adresKodu, enlem, boylam, tasinmaTarihi }) {
   const kullanici = await prisma.kullanici.findUnique({ where: { id: kullaniciId } });
   if (!kullanici) throw new HttpError(404, 'Kullanıcı bulunamadı.');
@@ -63,18 +71,30 @@ async function basvuruOlustur(kullaniciId, { adresKodu, enlem, boylam, tasinmaTa
     throw new HttpError(422, 'Yeni adres mevcut adresinizle aynı.');
   }
 
-  const acik = await prisma.basvuru.findFirst({ where: { kullaniciId, durum: { in: ACIK_DURUMLAR } } });
-  if (acik) throw new HttpError(409, `Sonuçlanmamış bir başvurunuz var (${acik.takipNo}).`);
+  const basvuru = await prisma.$transaction(async (tx) => {
+    // Kullanıcı satırı kilitlenir: aynı anda gelen iki istek "açık başvuru yok" kontrolünü birlikte geçemez.
+    await tx.$queryRaw`SELECT id FROM "Kullanici" WHERE id = ${kullaniciId} FOR UPDATE`;
+    const acik = await tx.basvuru.findFirst({ where: { kullaniciId, durum: { in: ACIK_DURUMLAR } } });
+    if (acik) throw new HttpError(409, `Sonuçlanmamış bir başvurunuz var (${acik.takipNo}).`);
 
-  const basvuru = await prisma.basvuru.create({
-    data: {
-      takipNo: `AD-${rastgeleKod(10)}`,
-      kullaniciId,
-      eskiBolumId: kullanici.mevcutBolumId,
-      yeniBolumId: bolum.id,
-      tasinmaTarihi,
-      gecmis: { create: { yeniDurum: DURUM.BEKLEMEDE, degistirenId: kullaniciId, aciklama: 'Başvuru oluşturuldu.' } },
-    },
+    await bolumKilitle(tx, bolum.id);
+    if (await baskaSakinVarMi(tx, bolum.id, kullaniciId)) {
+      throw new HttpError(409, 'Bu daire başvuruya uygun değil: dairede kayıtlı biri veya sonuçlanmamış bir başvuru var.');
+    }
+    if (await tx.basvuru.findFirst({ where: { yeniBolumId: bolum.id, durum: { in: ACIK_DURUMLAR } } })) {
+      throw new HttpError(409, 'Bu daire başvuruya uygun değil: dairede kayıtlı biri veya sonuçlanmamış bir başvuru var.');
+    }
+
+    return tx.basvuru.create({
+      data: {
+        takipNo: `AD-${rastgeleKod(10)}`,
+        kullaniciId,
+        eskiBolumId: kullanici.mevcutBolumId,
+        yeniBolumId: bolum.id,
+        tasinmaTarihi,
+        gecmis: { create: { yeniDurum: DURUM.BEKLEMEDE, degistirenId: kullaniciId, aciklama: 'Başvuru oluşturuldu.' } },
+      },
+    });
   });
   return basvuruGetir(basvuru.takipNo);
 }
@@ -113,6 +133,15 @@ async function durumDegistir({ takipNo, yeniDurum, aciklama, yapan }) {
   // Durum güncellemesi, geçmiş kaydı, adres güncellemesi ve belge oluşturma
   // tek bir transaction içinde yapılır: ya hepsi olur ya hiçbiri.
   await prisma.$transaction(async (tx) => {
+    if (yeniDurum === DURUM.ONAYLANDI) {
+      // Kilit sırası başvuru oluşturmayla aynıdır (önce kullanıcı, sonra daire); böylece iki işlem birbirini kilitlemez.
+      await tx.$queryRaw`SELECT id FROM "Kullanici" WHERE id = ${basvuru.kullaniciId} FOR UPDATE`;
+      await bolumKilitle(tx, basvuru.yeniBolumId);
+      if (await baskaSakinVarMi(tx, basvuru.yeniBolumId, basvuru.kullaniciId)) {
+        throw new HttpError(409, 'Bu dairede kayıtlı başka biri var, başvuru onaylanamaz. Gerekçe yazarak reddedebilirsiniz.');
+      }
+    }
+
     // Aynı anda iki işlem aynı başvuruyu değiştirmeye çalışırsa yalnızca biri başarılı olur.
     const { count } = await tx.basvuru.updateMany({
       where: { id: basvuru.id, durum: basvuru.durum },
@@ -135,4 +164,4 @@ async function durumDegistir({ takipNo, yeniDurum, aciklama, yapan }) {
   return basvuruGetir(takipNo);
 }
 
-module.exports = { DURUM, basvuruCiktisi, basvuruGetir, basvuruOlustur, durumDegistir, BASVURU_DETAY };
+module.exports = { DURUM, ACIK_DURUMLAR, basvuruCiktisi, basvuruGetir, basvuruOlustur, durumDegistir, BASVURU_DETAY };

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verilerim | İkametgâh Adres Değişikliği</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header></header>
+
+  <main id="icerik" tabindex="-1">
+    <div class="sayfa-basi">
+      <h1>Verilerim</h1>
+      <p>Hakkınızda tuttuğumuz verileri görün, indirin, düzeltilmesini isteyin veya hesabınızı silin.
+        Ayrıntılar <a href="kvkk.html">KVKK aydınlatma metninde</a>.</p>
+    </div>
+
+    <div id="mesaj" class="mesaj"></div>
+
+    <section class="kart">
+      <h2>Kayıtlı bilgileriniz</h2>
+      <dl class="bilgiler" id="bilgiler"><div><dt>Yükleniyor…</dt></div></dl>
+      <div class="satir"><button type="button" id="indirBtn" disabled>Tüm verilerimi indir (JSON)</button></div>
+    </section>
+
+    <section class="kart">
+      <h2>Verilerinize kim erişti?</h2>
+      <p class="kucuk">Yetkili personelin başvurunuzun ayrıntısını veya belgenizi açtığı her an burada görünür.</p>
+      <table class="tablo">
+        <thead><tr><th>Tarih</th><th>İşlem</th><th>Başvuru</th></tr></thead>
+        <tbody id="erisimler"></tbody>
+      </table>
+    </section>
+
+    <section class="kart">
+      <h2>KVKK talebi gönderin</h2>
+      <form id="talepForm">
+        <label for="tur" style="margin-top:0">Talep türü</label>
+        <select id="tur" required style="max-width:420px"></select>
+        <label for="aciklama">Açıklama</label>
+        <textarea id="aciklama" rows="4" minlength="10" maxlength="1000" required aria-describedby="talepNot"></textarea>
+        <p class="kucuk" id="talepNot">En geç 30 gün içinde bu sayfadan yanıtlanır. Ad veya soyad düzeltmesi için doğru yazımı belirtin.</p>
+        <div class="satir"><button type="submit">Talebi gönder</button></div>
+      </form>
+      <div id="talepler"></div>
+    </section>
+
+    <section class="kart" id="haritaIzni" hidden>
+      <h2>Harita izni</h2>
+      <p>Bu tarayıcıda harita görüntülerinin OpenStreetMap'ten yüklenmesine izin verdiniz.</p>
+      <div class="satir"><button type="button" class="ikincil" id="haritaBtn">Harita iznini geri al</button></div>
+    </section>
+
+    <section class="kart">
+      <h2>Hesabımı sil</h2>
+      <p>Hesabınız, kayıtlı adresiniz, tüm başvurularınız ve belgeleriniz kalıcı olarak silinir. Elinizdeki PDF belgeler artık doğrulanamaz.</p>
+      <div class="satir"><button type="button" class="ikincil" id="silBtn">Hesabımı ve verilerimi sil</button></div>
+    </section>
+  </main>
+
+  <footer></footer>
+
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/arayuz.js"></script>
+  <script>
+    const el = (id) => document.getElementById(id);
+    const mesaj = el('mesaj');
+    const ISLEM = { BASVURU_GORUNTULEME: 'Başvuru ayrıntısı açıldı', BELGE_GORUNTULEME: 'Belge açıldı' };
+    let veriler = null;
+
+    function ciz() {
+      const { kimlik: k, aydinlatma, mevcutAdres, basvurular, erisimKayitlari } = veriler;
+      // Ad veya soyad yönetici tarafından düzeltilmişse üst menü de güncellensin.
+      const o = oturum.kullanici;
+      if (o.ad !== k.ad || o.soyad !== k.soyad) { oturum.kaydet(oturum.token, { ...o, ad: k.ad, soyad: k.soyad }); cerceveCiz(); }
+      const satirlar = [
+        ['T.C. Kimlik No', k.tcNo],
+        ['Ad soyad', `${k.ad} ${k.soyad}`],
+        ...(k.eposta ? [['E-posta', k.eposta]] : []),
+        ['Kayıtlı adres', mevcutAdres || 'Yok'],
+        ['Başvuru ve belge', `${basvurular.length} başvuru, ${basvurular.filter((b) => b.belge).length} belge`],
+        ['Hesap açılışı', tarihSaat(k.kayitTarihi)],
+        ['Aydınlatma metni', aydinlatma.tarih ? `Sürüm ${aydinlatma.surum}, ${tarihSaat(aydinlatma.tarih)}` : 'Henüz okunmadı'],
+      ];
+      el('bilgiler').innerHTML = satirlar.map(([ad, deger]) => `<div><dt>${ad}</dt><dd>${kacis(deger)}</dd></div>`).join('');
+      el('erisimler').innerHTML = erisimKayitlari.length
+        ? erisimKayitlari.map((e) => `<tr><td data-ad="Tarih">${tarihSaat(e.tarih)}</td><td data-ad="İşlem">${ISLEM[e.islem] || kacis(e.islem)}</td>
+            <td data-ad="Başvuru">${kacis(e.takipNo)}</td></tr>`).join('')
+        : '<tr><td colspan="3" class="bos">Henüz erişim kaydı yok.</td></tr>';
+      el('talepler').innerHTML = veriler.talepler.length
+        ? `<h3 style="margin-top:26px">Talepleriniz</h3>${veriler.talepler.map((t) => talepHtml(t)).join('')}` : '';
+      el('indirBtn').disabled = false;
+    }
+
+    async function yukle() {
+      try { veriler = await api('/kvkk/verilerim'); ciz(); } catch (err) { mesajGoster(mesaj, err.message); }
+    }
+
+    el('tur').innerHTML = Object.entries(TALEP_TURU).map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('');
+
+    el('indirBtn').onclick = () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(veriler, null, 2)], { type: 'application/json' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: 'verilerim.json' });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    el('talepForm').onsubmit = (e) => {
+      e.preventDefault();
+      mesgul(e.submitter, async () => {
+        try {
+          await api('/kvkk/talepler', { method: 'POST', govde: { tur: el('tur').value, aciklama: el('aciklama').value } });
+          el('aciklama').value = '';
+          mesajGoster(mesaj, 'Talebiniz alındı. Yanıtı bu sayfada göreceksiniz.', 'basari');
+          await yukle();
+        } catch (err) { mesajGoster(mesaj, err.message); }
+        mesaj.scrollIntoView({ block: 'center' });
+      });
+    };
+
+    el('haritaIzni').hidden = !haritaIzni.var;
+    el('haritaBtn').onclick = () => {
+      haritaIzni.kaldir();
+      el('haritaIzni').hidden = true;
+      mesajGoster(mesaj, 'Harita izni geri alındı.', 'basari');
+      mesaj.scrollIntoView({ block: 'center' });
+    };
+
+    el('silBtn').onclick = async () => {
+      const sifre = await onayIste({
+        baslik: 'Hesabınız silinsin mi?',
+        metin: 'Bu işlem geri alınamaz. Verilerinizin bir kopyasını istiyorsanız önce indirin. Devam etmek için şifrenizi yazın.',
+        alan: 'Şifreniz',
+        tur: 'password',
+        onay: 'Hesabımı kalıcı olarak sil',
+      });
+      if (!sifre) return;
+      try {
+        await api('/kvkk/hesap', { method: 'DELETE', govde: { sifre } });
+        haritaIzni.kaldir();
+        oturum.cikis('login.html?silindi=1');
+      } catch (err) {
+        mesajGoster(mesaj, err.message);
+        mesaj.scrollIntoView({ block: 'center' });
+      }
+    };
+
+    if (sayfaHazirla({ rol: 'VATANDAS' })) yukle();
+  </script>
+</body>
+</html>

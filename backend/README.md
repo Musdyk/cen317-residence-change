@@ -34,6 +34,13 @@ npm run dev                 # http://localhost:3000
 Sunucu, üst klasördeki HTML dosyalarını da servis eder: `http://localhost:3000/login.html`.
 Ön yüzden API'ye `fetch('/api/...')` ile göreli adresle istek atın.
 
+Projeyi güncelledikten sonra yeni örnek adresleri var olan veriyi silmeden eklemek için: `npm run db:adres-ekle`.
+
+Yeni bir migration geldiyse (örn. KVKK tabloları) önce `npm install && npm run db:migrate` çalıştırın.
+
+Testler: `npm test`. Veritabanı adının sonuna `_test` ekleyerek ayrı bir veritabanı oluşturur; API uçlarını,
+doğrulama kurallarını, bütün durum geçişlerini ve bozuk girdileri dener.
+
 Faydalı komutlar: `npm run db:reset` (veritabanını sıfırla ve seed et), `npm run db:studio` (tabloları tarayıcıda gör).
 
 ### Test hesapları (şifre: `Test1234!`)
@@ -67,7 +74,7 @@ Tüm yanıtlar JSON. Hatalar `{ "hata": "...", "detay"?: ... }` biçimindedir.
 | Metot | Yol | Gövde / Açıklama |
 |---|---|---|
 | POST | `/api/auth/giris` | `{ tcNo, sifre }` → `{ token, kullanici }` |
-| POST | `/api/auth/kayit` | `{ tcNo, ad, soyad, eposta?, sifre }` → `{ token, kullanici }` |
+| POST | `/api/auth/kayit` | `{ tcNo, ad, soyad, sifre, aydinlatmaOkundu: true }` → `{ token, kullanici }` |
 | GET 🔒 | `/api/auth/ben` | Giriş yapan kullanıcı ve `mevcutAdres` |
 
 ### Adres (herkese açık)
@@ -77,10 +84,12 @@ Tüm yanıtlar JSON. Hatalar `{ "hata": "...", "detay"?: ... }` biçimindedir.
 | GET | `/api/adres/iller` | `[{ id, ad }]` |
 | GET | `/api/adres/iller/:id/ilceler` | |
 | GET | `/api/adres/ilceler/:id/mahalleler` | |
+| GET | `/api/adres/mahalleler` | Harita için tüm mahalleler: `[{ id, ad, ilceId, ilce, ilId, il, enlem, boylam, binaSayisi }]` |
+| GET | `/api/adres/mahalleler/:id/binalar` | Harita için mahalledeki binalar: `[{ id, binaNo, enlem, boylam, sokakId, sokak }]` |
 | GET | `/api/adres/mahalleler/:id/sokaklar` | |
 | GET | `/api/adres/sokaklar/:id/binalar` | `[{ id, binaNo, binaKodu, enlem, boylam }]`, harita için |
-| GET | `/api/adres/binalar/:id/bolumler` | `[{ id, daireNo, adresKodu }]` |
-| GET | `/api/adres/dogrula?adresKodu=&enlem=&boylam=` | Adres kodu var mı, işaretlenen nokta binaya yakın mı (varsayılan en çok 150 m) |
+| GET | `/api/adres/binalar/:id/bolumler` | `[{ id, daireNo, adresKodu, dolu }]`. `dolu` yalnızca giriş yapılmışsa döner |
+| GET | `/api/adres/dogrula?adresKodu=&enlem=&boylam=` | Adres kodu var mı, işaretlenen nokta binaya yakın mı (varsayılan en çok 150 m). `enlem` ve `boylam` birlikte verilmeli |
 
 ### Başvuru
 
@@ -91,14 +100,15 @@ Tüm yanıtlar JSON. Hatalar `{ "hata": "...", "detay"?: ... }` biçimindedir.
 | GET 🔒 | `/api/basvurular/:takipNo` | Detay + `gecmis` (zaman çizelgesi) + `belge` |
 | POST 🔒 | `/api/basvurular/:takipNo/iptal` | Yalnızca BEKLEMEDE iken |
 
-Başvuru kuralları: adres kodu kayıtlı olmalı, yeni adres mevcut adresle aynı olamaz, aynı anda tek açık
+Başvuru kuralları: adres kodu kayıtlı olmalı, yeni adres mevcut adresle aynı olamaz, dairede başka biri kayıtlı olamaz
+ve daire için sonuçlanmamış başka bir başvuru bulunamaz (dairenin boş olduğu onay sırasında yeniden denetlenir), aynı anda tek açık
 başvuru olabilir, taşınma tarihi ileri bir tarih olamaz ve 30 günden eski olamaz.
 
 ### Admin 🔒 (rol: ADMIN)
 
 | Metot | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/admin/basvurular?durum=&ara=&sayfa=&boyut=` | `{ toplam, sayfa, boyut, kayitlar }`. `ara`: takip no, TC veya soyad |
+| GET | `/api/admin/basvurular?durum=&ara=&sayfa=&boyut=` | `{ toplam, sayfa, boyut, kayitlar }`. T.C. no maskelidir; tam bilgi `/api/basvurular/:takipNo` ile açılır ve erişim kaydedilir. `ara`: takip no, TC veya soyad |
 | GET | `/api/admin/istatistik` | Duruma göre başvuru sayıları |
 | PATCH | `/api/admin/basvurular/:takipNo/durum` | `{ durum: "INCELEMEDE" \| "ONAYLANDI" \| "REDDEDILDI", aciklama? }` |
 
@@ -114,13 +124,41 @@ okuyup `/api/dogrula/:belgeNo` çağırmalı. Kullanıcı PDF dosyasını yükle
 `crypto.subtle.digest('SHA-256', ...)` ile hesaplanan özet yanıttaki `sha256` ile karşılaştırılarak
 belgenin değiştirilmediği gösterilebilir.
 
+### KVKK 🔒
+
+| Metot | Yol | Açıklama |
+|---|---|---|
+| POST | `/api/kvkk/aydinlatma` | Güncel aydınlatma metninin okunduğunu kaydeder |
+| GET | `/api/kvkk/verilerim` | Kişi hakkında tutulan her şey |
+| POST | `/api/kvkk/talepler` | `{ tur: BILGI \| DUZELTME \| SILME \| ITIRAZ \| DIGER, aciklama }` |
+| DELETE | `/api/kvkk/hesap` | `{ sifre }`. Açık başvuru yoksa kişinin tüm verisini siler |
+| GET | `/api/kvkk/admin/talepler` | Admin. Yanıt bekleyenler önce |
+| PATCH | `/api/kvkk/admin/talepler/:id` | Admin. `{ yanit, duzeltme?: { ad, soyad } }` |
+
+## KVKK
+
+| İlke / madde | Sistemdeki karşılığı |
+|---|---|
+| Aydınlatma (md. 10) | `kvkk.html`; gösterilen sürüm ve zamanı kullanıcı kaydında tutulur |
+| Ölçülülük (md. 4) | E-posta toplanmaz, işaretlenen konum saklanmaz, yönetici listesi ve herkese açık doğrulama maskelidir |
+| Haklar (md. 11, 13) | `verilerim.html`: görme, indirme, silme, talep. `talepler.html`: 30 gün süreli yanıt |
+| Silme ve saklama (md. 7) | Süreler `src/config.js` içinde. Süresi dolanlar açılışta ve günde bir silinir, `ImhaKaydi` yalnızca adet tutar |
+| Yurt dışına aktarım (md. 9) | OpenStreetMap görüntüleri yalnızca kullanıcı isterse yüklenir |
+| Veri güvenliği (md. 12) | bcrypt, erişim kaydı, giriş denemesi sınırı, güvenlik başlıkları, kişisel veri içermeyen hata günlüğü |
+
+Gerçek kullanımdan önce ayrıca gerekenler: HTTPS, veritabanı ve yedeklerin şifrelenmesi, gerçek veri sorumlusu bilgileri,
+VERBİS yükümlülüğünün değerlendirilmesi ve metinlerin bir hukukçu tarafından incelenmesi.
+
 ## Klasörler
 
 ```
 prisma/schema.prisma    veritabanı şeması
-prisma/seed.js          örnek il/ilçe/mahalle/sokak/bina/daire verisi + test kullanıcıları
+prisma/adres-verisi.js  örnek il/ilçe/mahalle/sokak listesi ve bina tipleri
+prisma/adres-ekle.js    bu listedeki eksik adresleri veritabanına ekler
+prisma/seed.js          her şeyi silip örnek adresleri ve test kullanıcılarını yükler
+tests/                  uçtan uca API testleri
 src/routes/             HTTP uçları
 src/services/           iş kuralları (adres doğrulama, durum geçişleri, PDF)
-src/middleware/         JWT doğrulama, rol kontrolü, hata yakalama
+src/middleware/         JWT doğrulama, rol kontrolü, güvenlik başlıkları, hata yakalama
 src/utils/              TC kimlik algoritması, Haversine mesafe, maskeleme
 ```

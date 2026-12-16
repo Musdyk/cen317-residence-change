@@ -85,10 +85,17 @@ model Kullanici {
   mevcutBolumId Int?
   mevcutBolum   BagimsizBolum? @relation(fields: [mevcutBolumId], references: [id])
   olusturma     DateTime       @default(now())
+  // KVKK aydınlatma metninin hangi sürümü ne zaman gösterildi
+  aydinlatmaSurumu String?
+  aydinlatmaTarihi DateTime?
 
   basvurular        Basvuru[]
   durumDegisiklikleri BasvuruGecmisi[]
   belgeler          Belge[]
+  hakkindakiErisimler ErisimKaydi[] @relation("ErisilenKisi")
+  yaptigiErisimler    ErisimKaydi[] @relation("ErisenKisi")
+  veriTalepleri       VeriTalebi[]  @relation("TalepSahibi")
+  yanitladigiTalepler VeriTalebi[]  @relation("Yanitlayan")
 }
 
 model Basvuru {
@@ -140,4 +147,49 @@ model Belge {
   olusturma     DateTime  @default(now())
 
   @@index([kullaniciId])
+}
+
+// ---------- KVKK ----------
+
+// Yetkili personelin bir vatandaşın verisini ne zaman açtığı
+model ErisimKaydi {
+  id          Int        @id @default(autoincrement())
+  tarih       DateTime   @default(now())
+  islem       String     // BASVURU_GORUNTULEME | BELGE_GORUNTULEME
+  takipNo     String?
+  kullaniciId Int
+  kullanici   Kullanici  @relation("ErisilenKisi", fields: [kullaniciId], references: [id], onDelete: Cascade)
+  yapanId     Int?
+  yapan       Kullanici? @relation("ErisenKisi", fields: [yapanId], references: [id], onDelete: SetNull)
+
+  @@index([kullaniciId])
+  @@index([tarih])
+}
+
+// İlgili kişi başvurusu (KVKK md. 11 ve 13)
+model VeriTalebi {
+  id           Int        @id @default(autoincrement())
+  tur          String     // BILGI | DUZELTME | SILME | ITIRAZ | DIGER
+  aciklama     String
+  yanit        String?
+  olusturma    DateTime   @default(now())
+  yanitTarihi  DateTime?
+  kullaniciId  Int
+  kullanici    Kullanici  @relation("TalepSahibi", fields: [kullaniciId], references: [id], onDelete: Cascade)
+  yanitlayanId Int?
+  yanitlayan   Kullanici? @relation("Yanitlayan", fields: [yanitlayanId], references: [id], onDelete: SetNull)
+
+  @@index([kullaniciId])
+}
+
+// Silme işlemlerinin kaydı. Kimin verisinin silindiği bilerek yazılmaz, yalnızca adetler tutulur.
+model ImhaKaydi {
+  id          Int      @id @default(autoincrement())
+  tarih       DateTime @default(now())
+  neden       String   // HESAP_SILME | SURE_DOLUMU
+  hesap       Int      @default(0)
+  basvuru     Int      @default(0)
+  belge       Int      @default(0)
+  erisimKaydi Int      @default(0)
+  talep       Int      @default(0)
 }

@@ -20,6 +20,12 @@ function mesafeMetre(enlem1, boylam1, enlem2, boylam2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// "YYYY-MM-DD" gerçekten takvimde olan bir gün mü? (2026-11-31 veya 2026-12-00 değildir.)
+function takvimGunuMu(metin) {
+  const t = new Date(`${metin}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === metin;
+}
+
 // Karışmaması için 0/O, 1/I gibi karakterler alfabeden çıkarıldı.
 const ALFABE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function rastgeleKod(uzunluk) {
@@ -44,4 +50,4 @@ function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
-module.exports = { HttpError, mesafeMetre, rastgeleKod, maskeleIsim, maskeleTc, sha256 };
+module.exports = { HttpError, mesafeMetre, takvimGunuMu, rastgeleKod, maskeleIsim, maskeleTc, sha256 };

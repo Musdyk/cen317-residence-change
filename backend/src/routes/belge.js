@@ -4,14 +4,20 @@ const { HttpError, maskeleIsim, maskeleTc } = require('../utils/yardimci');
 const { girisGerekli } = require('../middleware/auth');
 const { BOLUM_DETAY, adresOzeti } = require('../services/adresServisi');
 
+const { ERISIM, erisimKaydet } = require('../services/kvkkServisi');
+
 const router = Router();
 
 // Belgenin PDF'ini indirir (sahibi veya admin).
 router.get('/belgeler/:belgeNo/pdf', girisGerekli, async (req, res) => {
-  const belge = await prisma.belge.findUnique({ where: { belgeNo: req.params.belgeNo } });
+  const belge = await prisma.belge.findUnique({
+    where: { belgeNo: req.params.belgeNo },
+    include: { basvuru: { select: { takipNo: true } } },
+  });
   if (!belge || (req.kullanici.rol !== 'ADMIN' && belge.kullaniciId !== req.kullanici.id)) {
     throw new HttpError(404, 'Belge bulunamadı.');
   }
+  await erisimKaydet({ yapan: req.kullanici, kullaniciId: belge.kullaniciId, islem: ERISIM.BELGE, takipNo: belge.basvuru.takipNo });
   res
     .type('application/pdf')
     .set('Content-Disposition', `inline; filename="${belge.belgeNo}.pdf"`)

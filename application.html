@@ -4,106 +4,203 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Yeni Başvuru | İkametgâh Adres Değişikliği</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="js/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header></header>
 
-  <main>
-    <div class="kart">
-      <h2>Mevcut Adresiniz</h2>
-      <p id="mevcutAdres" class="kucuk">Yükleniyor…</p>
+  <main id="icerik" tabindex="-1">
+    <div class="sayfa-basi">
+      <h1>Adres değişikliği bildirimi</h1>
+      <p>Yeni adresinizi haritadan veya listelerden seçin, konumunuzu işaretleyin ve başvurunuzu gönderin.</p>
     </div>
 
-    <div class="kart">
-      <h2>Yeni Adres Bildirimi</h2>
-      <div id="mesaj" class="mesaj"></div>
+    <div id="acikBasvuru" class="mesaj"></div>
 
-      <form id="form">
-        <div class="izgara">
-          <div><label for="il">İl</label><select id="il"></select></div>
-          <div><label for="ilce">İlçe</label><select id="ilce"></select></div>
-          <div><label for="mahalle">Mahalle</label><select id="mahalle"></select></div>
-          <div><label for="sokak">Cadde / Sokak</label><select id="sokak"></select></div>
-          <div><label for="bina">Bina</label><select id="bina"></select></div>
-          <div><label for="bolum">Daire</label><select id="bolum"></select></div>
+    <form id="form">
+      <section class="kart" aria-labelledby="b1">
+        <h2 id="b1"><span class="bolum-no" aria-hidden="true">1</span>Yeni adres ve konum</h2>
+
+        <div class="adres-duzen">
+          <div class="secimler">
+            <div><label for="il">İl</label><select id="il" required></select></div>
+            <div><label for="ilce">İlçe</label><select id="ilce" required></select></div>
+            <div><label for="mahalle">Mahalle</label><select id="mahalle" required></select></div>
+            <div><label for="sokak">Cadde / Sokak</label><select id="sokak" required></select></div>
+            <div><label for="bina">Bina</label><select id="bina" required></select></div>
+            <div><label for="bolum">Daire</label><select id="bolum" required></select></div>
+          </div>
+
+          <div>
+            <div class="harita-ust">
+              <p id="yonerge" class="kucuk" aria-live="polite"></p>
+              <button type="button" class="ikincil mini" id="basaDon">Baştan seç</button>
+            </div>
+            <div class="harita-izni" id="haritaIzni" hidden>
+              <p>Harita görüntüsü yurt dışındaki OpenStreetMap sunucularından gelir; açarsanız IP adresiniz ve baktığınız bölge bu sunuculara iletilir.
+                Açmadan da işaretlerden veya listelerden seçim yapabilirsiniz. <a href="kvkk.html" target="_blank">Ayrıntılar</a></p>
+              <button type="button" class="mini" id="haritaAc">Harita görüntüsünü aç</button>
+            </div>
+            <div id="harita" role="region" aria-label="Adres haritası"></div>
+            <div id="haritaBilgi" class="mesaj"></div>
+
+            <div id="mesafe" class="mesafe" aria-live="polite" hidden>
+              <div class="mesafe-ust"><span id="mesafeBaslik"></span><span id="mesafeDeger"></span></div>
+              <div class="mesafe-cubuk" aria-hidden="true"><i id="mesafeImi"></i></div>
+              <div class="mesafe-olcek" aria-hidden="true"><span>0 m</span><span id="olcekOrta"></span><span id="olcekSon"></span></div>
+              <button type="button" class="baglanti" id="enYakin" hidden>İşaretlediğim yere en yakın binayı seç</button>
+            </div>
+            <div id="dogrulamaHata" class="mesaj"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="kart" aria-labelledby="b2">
+        <h2 id="b2"><span class="bolum-no" aria-hidden="true">2</span>Taşınma tarihi ve gönderim</h2>
+
+        <div class="degisim">
+          <div><p class="kucuk">Kayıtlı adresiniz</p><p id="mevcutAdres">Yükleniyor…</p></div>
+          <div class="ok" aria-hidden="true">→</div>
+          <div><p class="kucuk">Yeni adresiniz</p><p id="yeniAdres">Henüz seçilmedi</p></div>
         </div>
 
-        <div id="harita"></div>
-        <p class="kucuk">Sokak seçince binalar haritada görünür. Bir bina işaretçisine tıklayarak da seçebilirsiniz.
-          Kırmızı nokta konumunuzdur; haritaya tıklayarak yerini değiştirebilirsiniz.</p>
+        <label for="tasinmaTarihi">Taşınma tarihi</label>
+        <input id="tasinmaTarihi" type="date" required style="max-width:220px" aria-describedby="tarihNot">
+        <p class="kucuk" id="tarihNot">Son 30 gün içinde bir tarih olmalı.</p>
 
-        <div id="dogrulama" class="mesaj"></div>
+        <label class="onay"><input type="checkbox" id="beyan" required><span>Verdiğim adres bilgilerinin doğru olduğunu beyan ederim.</span></label>
 
-        <label for="tasinmaTarihi">Taşınma Tarihi</label>
-        <input id="tasinmaTarihi" type="date" required style="max-width:220px">
-
-        <div class="satir"><button type="submit" id="gonderBtn" disabled>Başvuruyu Gönder</button></div>
-      </form>
-    </div>
+        <div id="mesaj" class="mesaj"></div>
+        <div class="satir"><button type="submit" id="gonderBtn" disabled aria-describedby="gonderNot">Başvuruyu gönder</button>
+          <span class="kucuk" id="gonderNot">Göndermek için önce adresinizi daireye kadar seçin.</span></div>
+      </section>
+    </form>
   </main>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <footer></footer>
+
+  <script src="js/vendor/leaflet/leaflet.js"></script>
   <script src="js/data.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/arayuz.js"></script>
   <script src="js/addresses.js"></script>
   <script>
-    sayfaHazirla({ rol: 'VATANDAS' });
+    const el = (id) => document.getElementById(id);
+    const mesaj = el('mesaj');
+    const gonderBtn = el('gonderBtn');
+    const tarihAlani = el('tasinmaTarihi');
 
-    const mesaj = document.getElementById('mesaj');
-    const dogrulama = document.getElementById('dogrulama');
-    const gonderBtn = document.getElementById('gonderBtn');
-    const tarihAlani = document.getElementById('tasinmaTarihi');
+    function tarihSinirlariniAyarla() {
+      // Sunucu da Türkiye saatine göre, bugün ile 30 gün öncesi arasını kabul eder.
+      const gun = (fark) => new Date(Date.now() - fark * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
+      tarihAlani.max = gun(0);
+      tarihAlani.min = gun(30);
+      tarihAlani.value = gun(0);
+    }
 
-    // Taşınma tarihi: bugün ile 30 gün öncesi arasında olabilir.
-    const bugun = new Date();
-    const yerel = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    tarihAlani.max = yerel(bugun);
-    tarihAlani.min = yerel(new Date(bugun.getTime() - 30 * 864e5));
-    tarihAlani.value = tarihAlani.max;
-
-    api('/auth/ben').then((k) => {
-      document.getElementById('mevcutAdres').textContent = k.mevcutAdres
-        ? `${k.mevcutAdres.metin} (adres kodu ${k.mevcutAdres.adresKodu})`
-        : 'Kayıtlı bir adresiniz yok. Bu başvuru ilk adres kaydınız olacak.';
-    });
-
-    // Daire seçildiğinde veya işaret oynatıldığında adres anında doğrulanır.
-    let sonIstek = 0;
-    const secici = adresSecici({
-      async onDegisim() {
-        const s = secici.secim();
-        gonderBtn.disabled = true;
-        if (!s) return mesajGizle(dogrulama);
-        const no = ++sonIstek;
-        const q = new URLSearchParams({ adresKodu: s.adresKodu });
-        if (s.enlem != null) { q.set('enlem', s.enlem); q.set('boylam', s.boylam); }
-        try {
-          const r = await api(`/adres/dogrula?${q}`);
-          if (no !== sonIstek) return;
-          mesajGoster(dogrulama, `✓ Adres doğrulandı: ${r.adres.metin}. Adres kodu ${r.adres.adresKodu}` +
-            (r.mesafeMetre != null ? `, işaret binaya ${r.mesafeMetre} m uzakta.` : '.'), 'basari');
-          gonderBtn.disabled = false;
-        } catch (err) {
-          if (no === sonIstek) mesajGoster(dogrulama, err.message);
+    async function mevcutDurumuYukle() {
+      try {
+        const [k, basvurular] = await Promise.all([api('/auth/ben'), api('/basvurular/benim')]);
+        el('mevcutAdres').textContent = k.mevcutAdres?.metin ?? 'Kayıtlı adresiniz yok. Bu, ilk adres kaydınız olacak.';
+        const acik = basvurular.find((b) => ['BEKLEMEDE', 'INCELEMEDE'].includes(b.durum));
+        if (acik) {
+          mesajGoster(el('acikBasvuru'), '', 'bilgi');
+          el('acikBasvuru').innerHTML = `Sonuçlanmamış bir başvurunuz var. Yeni başvuru yapmadan önce bunun sonuçlanması gerekir.
+            <a href="tracking.html?no=${encodeURIComponent(acik.takipNo)}">${kacis(acik.takipNo)} numaralı başvuruyu görüntüle</a>`;
         }
-      },
-    });
+      } catch (err) {
+        el('mevcutAdres').textContent = 'Yüklenemedi';
+        mesajGoster(mesaj, err.message);
+      }
+    }
 
-    document.getElementById('form').onsubmit = async (e) => {
+    function yonergeYaz() {
+      el('yonerge').textContent =
+        !el('mahalle').value ? 'Haritadan bir il, ardından mahalle seçin.'
+        : !el('bina').value ? 'Binanıza veya bulunduğunuz noktaya tıklayın.'
+        : !el('bolum').value ? 'Şimdi listeden dairenizi seçin.'
+        : 'Konumunuzu düzeltmek için iğneyi sürükleyin veya haritaya tıklayın.';
+    }
+
+    function mesafeGoster(metre, sinir, uygun) {
+      el('mesafe').hidden = false;
+      el('mesafe').className = `mesafe ${uygun ? 'uygun' : 'uzak'}`;
+      el('mesafeBaslik').textContent = uygun ? '✓ Konum binayla uyuşuyor' : '✕ Konum binadan çok uzak';
+      el('mesafeDeger').textContent = `${metre.toLocaleString('tr-TR')} m (en çok ${sinir} m)`;
+      el('mesafeImi').style.left = `${Math.min(100, (metre / (sinir * 2)) * 100)}%`;
+      el('olcekOrta').textContent = `${sinir} m`;
+      el('olcekSon').textContent = `${sinir * 2} m ve üzeri`;
+      el('enYakin').hidden = uygun;
+      secici.sonuc({ uygun, sinirMetre: sinir });
+    }
+
+    // Daire seçildiğinde veya iğne oynatıldığında adres ve konum sunucuda doğrulanır.
+    let sonIstek = 0;
+    async function dogrula() {
+      const no = ++sonIstek;
+      yonergeYaz();
+      gonderBtn.disabled = true;
+      mesajGizle(el('dogrulamaHata'));
+      const s = secici.secim();
+      if (!s) {
+        el('mesafe').hidden = true;
+        el('yeniAdres').textContent = 'Henüz seçilmedi';
+        el('gonderNot').textContent = 'Göndermek için önce adresinizi daireye kadar seçin.';
+        return;
+      }
+      try {
+        const r = await api(`/adres/dogrula?${new URLSearchParams(s)}`);
+        if (no !== sonIstek) return;
+        mesafeGoster(r.mesafeMetre, r.izinVerilenMetre, true);
+        el('yeniAdres').textContent = `${r.adres.metin} (adres kodu ${r.adres.adresKodu})`;
+        el('gonderNot').textContent = '';
+        gonderBtn.disabled = false;
+      } catch (err) {
+        if (no !== sonIstek) return;
+        el('yeniAdres').textContent = 'Doğrulanmadı';
+        if (err.detay?.mesafeMetre != null) {
+          mesafeGoster(err.detay.mesafeMetre, err.detay.izinVerilenMetre, false);
+          el('gonderNot').textContent = 'Göndermek için iğneyi seçtiğiniz binanın yakınına taşıyın.';
+        } else {
+          el('mesafe').hidden = true;
+          el('gonderNot').textContent = '';
+          mesajGoster(el('dogrulamaHata'), err.message);
+        }
+      }
+    }
+
+    let secici;
+    if (sayfaHazirla({ rol: 'VATANDAS' })) {
+      tarihSinirlariniAyarla();
+      mevcutDurumuYukle();
+      secici = adresSecici({
+        onDegisim: () => dogrula(),
+        onBilgi: (metin) => (metin ? mesajGoster(el('haritaBilgi'), metin, 'bilgi') : mesajGizle(el('haritaBilgi'))),
+      });
+      yonergeYaz();
+      if (haritaIzni.var) secici.goruntuyuAc();
+      el('haritaIzni').hidden = haritaIzni.var;
+      el('haritaAc').onclick = () => {
+        haritaIzni.ver();
+        secici.goruntuyuAc();
+        el('haritaIzni').hidden = true;
+      };
+      el('enYakin').onclick = () => secici.enYakinBinayiSec();
+      el('basaDon').onclick = () => secici.bastanBasla();
+    }
+
+    el('form').onsubmit = (e) => {
       e.preventDefault();
       const s = secici.secim();
       if (!s) return;
-      gonderBtn.disabled = true;
-      try {
-        const b = await api('/basvurular', { method: 'POST', govde: { ...s, tasinmaTarihi: tarihAlani.value } });
-        location.href = `tracking.html?no=${encodeURIComponent(b.takipNo)}`;
-      } catch (err) {
-        mesajGoster(mesaj, err.message);
-        gonderBtn.disabled = false;
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
+      mesajGizle(mesaj);
+      mesgul(gonderBtn, async () => {
+        try {
+          const b = await api('/basvurular', { method: 'POST', govde: { ...s, tasinmaTarihi: tarihAlani.value } });
+          location.href = `tracking.html?no=${encodeURIComponent(b.takipNo)}&yeni=1`;
+        } catch (err) { mesajGoster(mesaj, err.message); }
+      });
     };
   </script>
 </body>

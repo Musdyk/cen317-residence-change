@@ -3,132 +3,188 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Yönetim Paneli | İkametgâh Adres Değişikliği</title>
+  <title>Başvuru Yönetimi | İkametgâh Adres Değişikliği</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header></header>
 
-  <main>
-    <div class="sayaclar kart" id="sayaclar" style="border:0;background:none;padding:0"></div>
+  <main id="icerik" tabindex="-1">
+    <div class="sayfa-basi">
+      <h1>Başvuru yönetimi</h1>
+    </div>
+
+    <div class="sayaclar" id="sayaclar" role="group" aria-label="Duruma göre filtrele"></div>
     <div id="mesaj" class="mesaj"></div>
 
     <div class="kart">
-      <h2>Başvurular</h2>
-      <div class="izgara">
-        <div>
-          <label for="durumFiltre">Durum</label>
-          <select id="durumFiltre">
-            <option value="">Tümü</option>
-            <option value="BEKLEMEDE" selected>Beklemede</option>
-            <option value="INCELEMEDE">İncelemede</option>
-            <option value="ONAYLANDI">Onaylandı</option>
-            <option value="REDDEDILDI">Reddedildi</option>
-            <option value="IPTAL">İptal Edildi</option>
-          </select>
-        </div>
-        <div>
-          <label for="ara">Ara (takip no, TC, soyad)</label>
-          <input id="ara" type="search">
-        </div>
+      <div class="ara">
+        <label for="ara">Takip no, T.C. Kimlik No veya soyad ara</label>
+        <input id="ara" type="search" maxlength="60" autocomplete="off">
       </div>
 
-      <table style="margin-top:16px">
-        <thead><tr><th>Takip No</th><th>Başvuran</th><th>Eski → Yeni Adres</th><th>Taşınma</th><th>Durum</th><th>İşlem</th></tr></thead>
-        <tbody id="liste"></tbody>
+      <table class="tablo">
+        <thead><tr><th>Takip no</th><th>Başvuran</th><th>Yeni adres</th><th>Taşınma</th><th>Durum</th><th>İşlem</th></tr></thead>
+        <tbody id="liste"><tr><td colspan="6" class="bos">Yükleniyor…</td></tr></tbody>
       </table>
       <div class="satir">
-        <button class="ikincil" id="onceki">‹ Önceki</button>
-        <span id="sayfaBilgi" class="kucuk"></span>
-        <button class="ikincil" id="sonraki">Sonraki ›</button>
+        <button type="button" class="ikincil mini" id="onceki">Önceki</button>
+        <span id="sayfaBilgi" class="kucuk" aria-live="polite"></span>
+        <button type="button" class="ikincil mini" id="sonraki">Sonraki</button>
       </div>
     </div>
   </main>
 
+  <footer></footer>
+
   <script src="js/data.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/arayuz.js"></script>
   <script>
-    sayfaHazirla({ rol: 'ADMIN' });
-
-    const mesaj = document.getElementById('mesaj');
-    const liste = document.getElementById('liste');
-    const durumFiltre = document.getElementById('durumFiltre');
-    const ara = document.getElementById('ara');
+    const el = (id) => document.getElementById(id);
+    const mesaj = el('mesaj');
+    const liste = el('liste');
     const BOYUT = 10;
+    let durumFiltre = 'BEKLEMEDE'; // '' = tümü
     let sayfa = 1;
+    let kayitlar = [];
+    let sonIstek = 0;
+
+    // Her durumda yapılabilecek işlemler: [yeni durum, düğme yazısı, sınıf]
+    const ISLEMLER = {
+      BEKLEMEDE: [['INCELEMEDE', 'İncelemeye al', ''], ['REDDEDILDI', 'Reddet', 'ikincil']],
+      INCELEMEDE: [['ONAYLANDI', 'Onayla', 'yesil'], ['REDDEDILDI', 'Reddet', 'ikincil']],
+    };
+
+    function islemDugmeleri(b, boyut = 'mini') {
+      const no = kacis(b.takipNo);
+      return (ISLEMLER[b.durum] || []).map(([durum, yazi, sinif]) =>
+        `<button type="button" class="${sinif} ${boyut}" data-no="${no}" data-durum="${durum}" aria-label="${no}: ${yazi}">${yazi}</button>`).join('') +
+        (b.belge ? `<button type="button" class="ikincil ${boyut}" data-pdf="${kacis(b.belge.belgeNo)}" aria-label="${no}: PDF belgesini aç">PDF</button>` : '');
+    }
 
     async function sayaclariYukle() {
       const s = await api('/admin/istatistik');
-      document.getElementById('sayaclar').innerHTML = Object.entries(s)
-        .map(([d, n]) => `<div class="sayac"><b>${n}</b>${DURUM_ETIKET[d]}</div>`).join('');
-    }
-
-    function islemler(b) {
-      const no = kacis(b.takipNo);
-      if (b.durum === 'BEKLEMEDE') return `
-        <button class="mavi" data-no="${no}" data-durum="INCELEMEDE">İncelemeye Al</button>
-        <button class="ikincil" data-no="${no}" data-durum="REDDEDILDI">Reddet</button>`;
-      if (b.durum === 'INCELEMEDE') return `
-        <button class="yesil" data-no="${no}" data-durum="ONAYLANDI">Onayla</button>
-        <button class="ikincil" data-no="${no}" data-durum="REDDEDILDI">Reddet</button>`;
-      if (b.belge) return `<button class="ikincil" data-pdf="${kacis(b.belge.belgeNo)}">PDF</button>`;
-      return '';
+      const toplam = Object.values(s).reduce((a, n) => a + n, 0);
+      const sayilar = [...Object.entries(s), ['', toplam]];
+      // Düğmeler bir kez çizilir, sonra yalnızca sayılar değişir; böylece klavye odağı kaybolmaz.
+      if (el('sayaclar').children.length) {
+        sayilar.forEach(([, n], i) => { el('sayaclar').children[i].firstChild.textContent = n; });
+        return;
+      }
+      el('sayaclar').innerHTML = sayilar.map(([durum, n]) =>
+        `<button type="button" class="sayac" data-filtre="${durum}" aria-pressed="${durum === durumFiltre}"><b>${n}</b>${DURUM_ETIKET[durum] || 'Tümü'}</button>`).join('');
     }
 
     async function listeYukle() {
+      const no = ++sonIstek;
       const q = new URLSearchParams({ sayfa, boyut: BOYUT });
-      if (durumFiltre.value) q.set('durum', durumFiltre.value);
-      if (ara.value.trim()) q.set('ara', ara.value.trim());
-      try {
-        const { toplam, kayitlar } = await api(`/admin/basvurular?${q}`);
-        liste.innerHTML = kayitlar.length
-          ? kayitlar.map((b) => `
-              <tr>
-                <td>${kacis(b.takipNo)}<br><span class="kucuk">${tarihSaat(b.olusturma)}</span></td>
-                <td>${kacis(b.basvuran.ad)} ${kacis(b.basvuran.soyad)}<br><span class="kucuk">${kacis(b.basvuran.tcNo)}</span></td>
-                <td><span class="kucuk">${kacis(b.eskiAdres?.metin || '(ilk kayıt)')}</span><br>→ ${kacis(b.yeniAdres.metin)}
-                    <br><span class="kucuk">Adres kodu ${b.yeniAdres.adresKodu} · Bina kodu ${b.yeniAdres.binaKodu}</span></td>
-                <td>${tarih(b.tasinmaTarihi)}</td>
-                <td>${durumRozeti(b.durum)}${b.redGerekcesi ? `<br><span class="kucuk">${kacis(b.redGerekcesi)}</span>` : ''}</td>
-                <td><div class="satir" style="margin:0">${islemler(b)}</div></td>
-              </tr>`).join('')
-          : '<tr><td colspan="6" class="kucuk">Kayıt yok.</td></tr>';
+      if (durumFiltre) q.set('durum', durumFiltre);
+      if (el('ara').value.trim()) q.set('ara', el('ara').value.trim());
 
-        const sayfaSayisi = Math.max(1, Math.ceil(toplam / BOYUT));
-        document.getElementById('sayfaBilgi').textContent = `Sayfa ${sayfa} / ${sayfaSayisi} · ${toplam} kayıt`;
-        document.getElementById('onceki').disabled = sayfa <= 1;
-        document.getElementById('sonraki').disabled = sayfa >= sayfaSayisi;
-      } catch (err) { mesajGoster(mesaj, err.message); }
+      const r = await api(`/admin/basvurular?${q}`);
+      if (no !== sonIstek) return;
+      const sayfaSayisi = Math.max(1, Math.ceil(r.toplam / BOYUT));
+      // Son sayfadaki tek kayıt işlem görüp listeden çıkınca boş sayfada kalınmasın.
+      if (sayfa > sayfaSayisi) { sayfa = sayfaSayisi; return listeYukle(); }
+
+      kayitlar = r.kayitlar;
+      liste.innerHTML = kayitlar.length
+        ? kayitlar.map((b) => `
+            <tr>
+              <td class="kod" data-ad="Takip no"><button type="button" class="baglanti" data-detay="${kacis(b.takipNo)}" aria-label="${kacis(b.takipNo)} ayrıntılarını göster">${kacis(b.takipNo)}</button>
+                <br><span class="kucuk">${tarihSaat(b.olusturma)}</span></td>
+              <td data-ad="Başvuran">${kacis(b.basvuran.ad)} ${kacis(b.basvuran.soyad)}<br><span class="kucuk">${kacis(b.basvuran.tcNo)}</span></td>
+              <td data-ad="Yeni adres">${kacis(b.yeniAdres.metin)}</td>
+              <td data-ad="Taşınma">${tarih(b.tasinmaTarihi)}</td>
+              <td data-ad="Durum">${durumRozeti(b.durum)}</td>
+              <td><div class="islem">${islemDugmeleri(b)}</div></td>
+            </tr>`).join('')
+        : `<tr><td colspan="6" class="bos">${el('ara').value.trim() ? 'Aramanızla eşleşen başvuru yok.' : 'Bu durumda başvuru yok.'}</td></tr>`;
+
+      el('sayfaBilgi').textContent = `Sayfa ${sayfa} / ${sayfaSayisi}, toplam ${r.toplam} başvuru`;
+      el('onceki').disabled = sayfa <= 1;
+      el('sonraki').disabled = sayfa >= sayfaSayisi;
     }
 
-    function yenile() { sayaclariYukle(); listeYukle(); }
+    async function yenile() {
+      try { await Promise.all([sayaclariYukle(), listeYukle()]); } catch (err) { mesajGoster(mesaj, err.message); }
+    }
 
-    liste.addEventListener('click', async (e) => {
-      const { no, durum, pdf } = e.target.dataset;
-      if (pdf) return pdfAc(pdf);
-      if (!no) return;
-
+    async function durumDegistir(b, durum) {
+      const kisi = `${b.basvuran.ad} ${b.basvuran.soyad}`;
       let aciklama;
       if (durum === 'REDDEDILDI') {
-        aciklama = prompt('Red gerekçesini yazın:');
+        aciklama = await onayIste({
+          baslik: 'Başvuruyu reddet',
+          metin: `${kisi} bu gerekçeyi başvuru sayfasında görecek.`,
+          alan: 'Red gerekçesi',
+          onay: 'Başvuruyu reddet',
+        });
         if (!aciklama) return;
-      } else if (durum === 'ONAYLANDI' && !confirm(`${no} onaylansın mı? Vatandaşın adresi güncellenecek ve belge üretilecek.`)) {
-        return;
+      } else if (durum === 'ONAYLANDI') {
+        const onay = await onayIste({
+          baslik: 'Başvuruyu onayla',
+          metin: `${kisi} için kayıtlı adres "${b.yeniAdres.metin}" olarak güncellenecek ve belge üretilecek. Bu işlem geri alınamaz.`,
+          onay: 'Onayla',
+          sinif: 'yesil',
+        });
+        if (!onay) return;
       }
       try {
-        await api(`/admin/basvurular/${encodeURIComponent(no)}/durum`, { method: 'PATCH', govde: { durum, aciklama } });
-        mesajGoster(mesaj, `${no}: ${DURUM_ETIKET[durum]}`, 'basari');
-        yenile();
+        await api(`/admin/basvurular/${encodeURIComponent(b.takipNo)}/durum`, { method: 'PATCH', govde: { durum, aciklama } });
+        mesajGoster(mesaj, `${b.takipNo} numaralı başvurunun yeni durumu: ${DURUM_ETIKET[durum]}.`, 'basari');
       } catch (err) { mesajGoster(mesaj, err.message); }
-    });
+      await yenile();
+    }
 
-    durumFiltre.onchange = () => { sayfa = 1; listeYukle(); };
-    let araZamanlayici;
-    ara.oninput = () => { clearTimeout(araZamanlayici); araZamanlayici = setTimeout(() => { sayfa = 1; listeYukle(); }, 300); };
-    document.getElementById('onceki').onclick = () => { sayfa--; listeYukle(); };
-    document.getElementById('sonraki').onclick = () => { sayfa++; listeYukle(); };
+    // Ayrıntıyı açmak sunucuda erişim kaydı oluşturur; vatandaş bunu "Verilerim" sayfasında görür.
+    async function detayAc(takipNo) {
+      let b;
+      try { b = await api(`/basvurular/${encodeURIComponent(takipNo)}`); } catch (err) { return mesajGoster(mesaj, err.message); }
+      const d = pencereAc(`
+        <h2>Başvuru ${kacis(b.takipNo)} ${durumRozeti(b.durum)}</h2>
+        <p>${kacis(b.basvuran.ad)} ${kacis(b.basvuran.soyad)}, T.C. Kimlik No ${kacis(b.basvuran.tcNo)}</p>
+        ${asamalarHtml(b)}
+        ${basvuruBilgileriHtml(b)}
+        <p class="kucuk" style="margin-top:14px">Bu ayrıntıyı açtığınız, başvuru sahibinin göreceği erişim kaydına yazıldı.</p>
+        <h3>İşlem geçmişi</h3>
+        ${gecmisHtml(b)}
+        <div class="satir"><button type="button" class="ikincil" data-kapat>Kapat</button>${islemDugmeleri(b, '')}</div>`, 'genis');
+      d.addEventListener('click', (e) => {
+        if (e.target.dataset.durum) d.close();
+        islemTiklandi(e);
+      });
+    }
 
-    yenile();
+    function islemTiklandi(e) {
+      const { no, durum, pdf, detay } = e.target.dataset;
+      const b = kayitlar.find((x) => x.takipNo === no);
+      if (pdf) pdfAc(pdf).catch((err) => mesajGoster(mesaj, err.message));
+      else if (detay) detayAc(detay);
+      else if (durum) durumDegistir(b, durum);
+    }
+
+    if (sayfaHazirla({ rol: 'ADMIN' })) {
+      liste.addEventListener('click', islemTiklandi);
+      el('sayaclar').addEventListener('click', (e) => {
+        const dugme = e.target.closest('[data-filtre]');
+        if (!dugme) return;
+        durumFiltre = dugme.dataset.filtre;
+        sayfa = 1;
+        for (const s of el('sayaclar').children) s.setAttribute('aria-pressed', s === dugme);
+        yenile();
+      });
+      let zamanlayici;
+      el('ara').oninput = () => {
+        clearTimeout(zamanlayici);
+        zamanlayici = setTimeout(() => { sayfa = 1; listeYukle().catch((err) => mesajGoster(mesaj, err.message)); }, 300);
+      };
+      const sayfayaGit = (fark) => () => { sayfa += fark; listeYukle().catch((err) => mesajGoster(mesaj, err.message)); };
+      el('onceki').onclick = sayfayaGit(-1);
+      el('sonraki').onclick = sayfayaGit(1);
+      yenile();
+    }
   </script>
 </body>
 </html>

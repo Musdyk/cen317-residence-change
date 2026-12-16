@@ -7,6 +7,7 @@ const config = require('../config');
 const tc = require('../utils/tcKimlik');
 const { HttpError } = require('../utils/yardimci');
 const { girisGerekli } = require('../middleware/auth');
+const { girisDenemesi } = require('../middleware/guvenlik');
 const { BOLUM_DETAY, adresOzeti } = require('../services/adresServisi');
 
 const router = Router();
@@ -25,18 +26,22 @@ function kullaniciCiktisi(k) {
     tcNo: k.tcNo,
     ad: k.ad,
     soyad: k.soyad,
-    eposta: k.eposta,
     rol: k.rol,
+    // Aydınlatma metninin güncel sürümü bu kişiye henüz gösterilmedi mi?
+    aydinlatmaGerekli: k.rol === 'VATANDAS' && k.aydinlatmaSurumu !== config.kvkk.aydinlatmaSurumu,
     mevcutAdres: adresOzeti(k.mevcutBolum),
   };
 }
 
 router.post('/giris', async (req, res) => {
   const { tcNo, sifre } = z.object({ tcNo: z.string(), sifre: z.string() }).parse(req.body);
+  girisDenemesi.denetle(req.ip, tcNo);
   const kullanici = await prisma.kullanici.findUnique({ where: { tcNo }, include: { mevcutBolum: { include: BOLUM_DETAY } } });
   if (!kullanici || !(await bcrypt.compare(sifre, kullanici.sifreHash))) {
+    girisDenemesi.hatali(req.ip, tcNo);
     throw new HttpError(401, 'T.C. Kimlik No veya şifre hatalı.');
   }
+  girisDenemesi.basarili(req.ip, tcNo);
   res.json({ token: tokenUret(kullanici), kullanici: kullaniciCiktisi(kullanici) });
 });
 
@@ -44,10 +49,10 @@ router.post('/kayit', async (req, res) => {
   const veri = z
     .object({
       tcNo: tcAlani,
-      ad: z.string().trim().min(2),
-      soyad: z.string().trim().min(2),
-      eposta: z.string().email().optional(),
+      ad: z.string().trim().min(2).max(60),
+      soyad: z.string().trim().min(2).max(60),
       sifre: z.string().min(8, 'Şifre en az 8 karakter olmalı.'),
+      aydinlatmaOkundu: z.literal(true, { errorMap: () => ({ message: 'Kayıt için aydınlatma metnini okuduğunuzu belirtin.' }) }),
     })
     .parse(req.body);
 
@@ -59,9 +64,14 @@ router.post('/kayit', async (req, res) => {
       tcNo: veri.tcNo,
       ad: veri.ad,
       soyad: veri.soyad,
-      eposta: veri.eposta,
+      aydinlatmaSurumu: config.kvkk.aydinlatmaSurumu,
+      aydinlatmaTarihi: new Date(),
       sifreHash: await bcrypt.hash(veri.sifre, 10),
     },
+  }).catch((err) => {
+    // Aynı TC ile iki kayıt aynı anda gelirse ikincisini veritabanının tekillik kuralı durdurur.
+    if (err.code === 'P2002') throw new HttpError(409, 'Bu T.C. Kimlik No ile kayıtlı bir kullanıcı var.');
+    throw err;
   });
   res.status(201).json({ token: tokenUret(kullanici), kullanici: kullaniciCiktisi(kullanici) });
 });
@@ -71,7 +81,8 @@ router.get('/ben', girisGerekli, async (req, res) => {
     where: { id: req.kullanici.id },
     include: { mevcutBolum: { include: BOLUM_DETAY } },
   });
-  if (!kullanici) throw new HttpError(404, 'Kullanıcı bulunamadı.');
+  // 401: ön yüz geçersiz oturumu kapatıp giriş sayfasına döner.
+  if (!kullanici) throw new HttpError(401, 'Oturum geçersiz, yeniden giriş yapın.');
   res.json(kullaniciCiktisi(kullanici));
 });
 

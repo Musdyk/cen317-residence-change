@@ -9,25 +9,31 @@
 <body>
   <header></header>
 
-  <main>
+  <main id="icerik" tabindex="-1">
+    <div class="satir sayfa-basi" style="margin-top:0">
+      <h1>Başvurularım</h1>
+      <a class="dugme sag" href="application.html">Yeni başvuru</a>
+    </div>
+
     <div id="mesaj" class="mesaj"></div>
 
-    <div class="kart" id="detay" hidden></div>
+    <section class="kart" id="detay" aria-labelledby="detayBaslik" hidden></section>
 
     <div class="kart">
-      <h2>Başvurularım</h2>
-      <table>
-        <thead><tr><th>Takip No</th><th>Yeni Adres</th><th>Başvuru Tarihi</th><th>Durum</th><th></th></tr></thead>
-        <tbody id="liste"><tr><td colspan="5" class="kucuk">Yükleniyor…</td></tr></tbody>
+      <h2>Tüm başvurular</h2>
+      <table class="tablo">
+        <thead><tr><th>Takip no</th><th>Yeni adres</th><th>Başvuru tarihi</th><th>Durum</th><th>İşlem</th></tr></thead>
+        <tbody id="liste"><tr><td colspan="5" class="bos">Yükleniyor…</td></tr></tbody>
       </table>
     </div>
   </main>
 
+  <footer></footer>
+
   <script src="js/data.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/arayuz.js"></script>
   <script>
-    sayfaHazirla({ rol: 'VATANDAS' });
-
     const mesaj = document.getElementById('mesaj');
     const detay = document.getElementById('detay');
     const liste = document.getElementById('liste');
@@ -35,43 +41,47 @@
     function detayCiz(b) {
       detay.hidden = false;
       detay.innerHTML = `
-        <h2>Başvuru ${kacis(b.takipNo)} ${durumRozeti(b.durum)}</h2>
-        <div class="izgara">
-          <div><p class="kucuk">Önceki adres</p><p>${kacis(b.eskiAdres?.metin || 'Yok (ilk kayıt)')}</p></div>
-          <div><p class="kucuk">Yeni adres</p><p>${kacis(b.yeniAdres.metin)}<br><span class="kucuk">Adres kodu ${b.yeniAdres.adresKodu}</span></p></div>
-          <div><p class="kucuk">Taşınma tarihi</p><p>${tarih(b.tasinmaTarihi)}</p></div>
-        </div>
-        ${b.redGerekcesi ? `<div class="mesaj hata goster">Red gerekçesi: ${kacis(b.redGerekcesi)}</div>` : ''}
-        <h3 style="font-size:15px">Süreç</h3>
-        <ul class="zaman">
-          ${b.gecmis.map((g) => `
-            <li>${durumRozeti(g.yeniDurum)} <span class="kucuk">${tarihSaat(g.tarih)}</span>
-              ${g.aciklama ? `<br>${kacis(g.aciklama)}` : ''}
-              ${g.degistiren?.rol === 'ADMIN' ? `<br><span class="kucuk">İşlemi yapan: ${kacis(g.degistiren.ad)}</span>` : ''}
-            </li>`).join('')}
-        </ul>
-        <div class="satir">
-          ${b.belge ? `<button class="yesil" id="pdfBtn">Belgeyi Görüntüle (PDF)</button>
-            <span class="kucuk">Belge no: ${kacis(b.belge.belgeNo)}${b.belge.gecerli ? '' : ' (artık geçerli değil)'}</span>` : ''}
-          ${b.durum === 'BEKLEMEDE' ? '<button class="ikincil" id="iptalBtn">Başvuruyu İptal Et</button>' : ''}
-        </div>`;
+        <h2 id="detayBaslik" tabindex="-1">Başvuru ${kacis(b.takipNo)} ${durumRozeti(b.durum)}</h2>
+        ${asamalarHtml(b)}
+        ${basvuruBilgileriHtml(b)}
+        ${b.belge || b.durum === 'BEKLEMEDE' ? `<div class="satir">
+          ${b.belge ? `<button type="button" class="yesil" id="pdfBtn">Belgeyi aç (PDF)</button>
+            <span class="kucuk">Belge no: ${kacis(b.belge.belgeNo)}${b.belge.gecerli ? '' : ' (yeni adres değişikliği nedeniyle artık geçerli değil)'}</span>` : ''}
+          ${b.durum === 'BEKLEMEDE' ? '<button type="button" class="ikincil" id="iptalBtn">Başvuruyu iptal et</button>' : ''}
+        </div>` : ''}
+        <h3 style="margin-top:26px">İşlem geçmişi</h3>
+        ${gecmisHtml(b)}`;
 
-      document.getElementById('pdfBtn')?.addEventListener('click', () => pdfAc(b.belge.belgeNo));
-      document.getElementById('iptalBtn')?.addEventListener('click', async () => {
-        if (!confirm('Başvuruyu iptal etmek istediğinize emin misiniz?')) return;
-        try {
-          detayCiz(await api(`/basvurular/${encodeURIComponent(b.takipNo)}/iptal`, { method: 'POST' }));
-          listeYukle();
-        } catch (err) { mesajGoster(mesaj, err.message); }
+      document.getElementById('pdfBtn')?.addEventListener('click', () =>
+        pdfAc(b.belge.belgeNo).catch((err) => mesajGoster(mesaj, err.message)));
+      document.getElementById('iptalBtn')?.addEventListener('click', () => iptalEt(b.takipNo));
+    }
+
+    async function iptalEt(takipNo) {
+      const onay = await onayIste({
+        baslik: 'Başvuru iptal edilsin mi?',
+        metin: `${takipNo} numaralı başvurunuz iptal edilecek. Bu işlem geri alınamaz, ancak yeniden başvurabilirsiniz.`,
+        onay: 'Başvuruyu iptal et',
       });
+      if (!onay) return;
+      try {
+        detayCiz(await api(`/basvurular/${encodeURIComponent(takipNo)}/iptal`, { method: 'POST' }));
+        mesajGoster(mesaj, 'Başvurunuz iptal edildi.', 'basari');
+      } catch (err) {
+        mesajGoster(mesaj, err.message);
+      }
+      listeYukle();
     }
 
     async function detayGoster(takipNo) {
       try {
         detayCiz(await api(`/basvurular/${encodeURIComponent(takipNo)}`));
         history.replaceState(null, '', `?no=${encodeURIComponent(takipNo)}`);
-        detay.scrollIntoView({ behavior: 'smooth' });
-      } catch (err) { mesajGoster(mesaj, err.message); }
+        return true;
+      } catch (err) {
+        mesajGoster(mesaj, err.message);
+        return false;
+      }
     }
 
     async function listeYukle() {
@@ -80,23 +90,35 @@
         liste.innerHTML = kayitlar.length
           ? kayitlar.map((b) => `
               <tr>
-                <td>${kacis(b.takipNo)}</td>
-                <td>${kacis(b.yeniAdres.metin)}</td>
-                <td>${tarihSaat(b.olusturma)}</td>
-                <td>${durumRozeti(b.durum)}</td>
-                <td><button class="ikincil" data-no="${kacis(b.takipNo)}">Detay</button></td>
+                <td class="kod" data-ad="Takip no">${kacis(b.takipNo)}</td>
+                <td data-ad="Yeni adres">${kacis(b.yeniAdres.metin)}</td>
+                <td data-ad="Başvuru tarihi">${tarihSaat(b.olusturma)}</td>
+                <td data-ad="Durum">${durumRozeti(b.durum)}</td>
+                <td><button type="button" class="ikincil mini" data-no="${kacis(b.takipNo)}" aria-label="${kacis(b.takipNo)} ayrıntılarını göster">Ayrıntılar</button></td>
               </tr>`).join('')
-          : '<tr><td colspan="5" class="kucuk">Henüz başvurunuz yok. <a href="application.html">Yeni başvuru yapın.</a></td></tr>';
-      } catch (err) { mesajGoster(mesaj, err.message); }
+          : '<tr><td colspan="5" class="bos">Henüz başvurunuz yok. <a href="application.html">Yeni adresinizi bildirin</a></td></tr>';
+      } catch (err) {
+        liste.innerHTML = '<tr><td colspan="5" class="bos">Başvurular yüklenemedi.</td></tr>';
+        mesajGoster(mesaj, err.message);
+      }
     }
 
-    liste.addEventListener('click', (e) => {
-      if (e.target.dataset.no) detayGoster(e.target.dataset.no);
+    liste.addEventListener('click', async (e) => {
+      const { no } = e.target.dataset;
+      if (!no) return;
+      mesajGizle(mesaj);
+      if (await detayGoster(no)) {
+        detay.scrollIntoView();
+        document.getElementById('detayBaslik').focus({ preventScroll: true });
+      }
     });
 
-    listeYukle();
-    const no = new URLSearchParams(location.search).get('no');
-    if (no) detayGoster(no);
+    if (sayfaHazirla({ rol: 'VATANDAS' })) {
+      const q = new URLSearchParams(location.search);
+      if (q.has('yeni')) mesajGoster(mesaj, `Başvurunuz alındı. Takip numaranız: ${q.get('no')}`, 'basari');
+      if (q.get('no')) detayGoster(q.get('no'));
+      listeYukle();
+    }
   </script>
 </body>
 </html>

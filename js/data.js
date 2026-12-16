@@ -7,6 +7,14 @@ const DURUM_ETIKET = {
   IPTAL: 'İptal Edildi',
 };
 
+const TALEP_TURU = {
+  BILGI: 'Verilerim hakkında bilgi istiyorum',
+  DUZELTME: 'Yanlış bilginin düzeltilmesini istiyorum',
+  SILME: 'Bir verinin silinmesini istiyorum',
+  ITIRAZ: 'Verimin işlenmesine itiraz ediyorum',
+  DIGER: 'Diğer',
+};
+
 function durumRozeti(durum) {
   return `<span class="rozet ${durum}">${DURUM_ETIKET[durum] || durum}</span>`;
 }

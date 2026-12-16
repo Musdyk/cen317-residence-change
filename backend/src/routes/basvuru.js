@@ -1,7 +1,7 @@
 const { Router } = require('express');
 const { z } = require('zod');
 const prisma = require('../db');
-const { HttpError } = require('../utils/yardimci');
+const { HttpError, takvimGunuMu } = require('../utils/yardimci');
 const { girisGerekli, rolGerekli } = require('../middleware/auth');
 const {
   DURUM,
@@ -11,6 +11,8 @@ const {
   basvuruOlustur,
   durumDegistir,
 } = require('../services/basvuruServisi');
+
+const { ERISIM, erisimKaydet } = require('../services/kvkkServisi');
 
 const router = Router();
 router.use(girisGerekli);
@@ -28,6 +30,7 @@ router.post('/', rolGerekli('VATANDAS'), async (req, res) => {
       tasinmaTarihi: z
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/, 'Tarih YYYY-AA-GG biçiminde olmalı.')
+        .refine(takvimGunuMu, 'Takvimde böyle bir gün yok.')
         .refine((t) => t <= gunTR(Date.now()), 'Taşınma tarihi ileri bir tarih olamaz.')
         .refine((t) => t >= gunTR(Date.now() - 30 * GUN_MS), 'Taşınma tarihi 30 günden eski olamaz.')
         .transform((t) => new Date(t)),
@@ -55,6 +58,7 @@ router.get('/:takipNo', async (req, res) => {
   if (req.kullanici.rol !== 'ADMIN' && basvuru.kullaniciId !== req.kullanici.id) {
     throw new HttpError(404, 'Başvuru bulunamadı.');
   }
+  await erisimKaydet({ yapan: req.kullanici, kullaniciId: basvuru.kullaniciId, islem: ERISIM.BASVURU, takipNo: basvuru.takipNo });
   res.json(basvuruCiktisi(basvuru));
 });
 
