@@ -53,13 +53,11 @@ async function api(yol, { method = 'GET', govde } = {}) {
   return veri;
 }
 
-// Token gerektirdiği için PDF doğrudan bağlantıyla açılamaz; blob olarak alıp yeni sekmede açılır.
-async function pdfAc(belgeNo) {
+// Token gerektirdiği için dosyalar doğrudan bağlantıyla açılamaz; blob olarak alıp yeni sekmede açılır.
+async function dosyaAc(yol) {
   const sekme = window.open('', '_blank');
   try {
-    const yanit = await sunucuyaGit(`/belgeler/${encodeURIComponent(belgeNo)}/pdf`, {
-      headers: { Authorization: `Bearer ${oturum.token}` },
-    });
+    const yanit = await sunucuyaGit(yol, { headers: { Authorization: `Bearer ${oturum.token}` } });
     if (!yanit.ok) throw new Error('Belge açılamadı.');
     const url = URL.createObjectURL(await yanit.blob());
     if (sekme) sekme.location.href = url; else location.href = url;
@@ -67,4 +65,20 @@ async function pdfAc(belgeNo) {
     sekme?.close();
     throw err;
   }
+}
+
+const pdfAc = (belgeNo) => dosyaAc(`/belgeler/${encodeURIComponent(belgeNo)}/pdf`);
+const ekAc = (takipNo, id) => dosyaAc(`/basvurular/${encodeURIComponent(takipNo)}/ekler/${id}`);
+
+// Dosyayı ham olarak gönderir (ek belge yükleme).
+async function dosyaYukle(yol, dosya) {
+  const yanit = await sunucuyaGit(yol, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${oturum.token}`, 'Content-Type': 'application/octet-stream' },
+    body: dosya,
+  });
+  const veri = yanit.headers.get('content-type')?.includes('json') ? await yanit.json() : null;
+  if (yanit.status === 401) oturum.cikis();
+  if (!yanit.ok) throw new Error(veri?.hata || `Yükleme başarısız (${yanit.status}).`);
+  return veri;
 }

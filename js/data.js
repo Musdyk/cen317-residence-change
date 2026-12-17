@@ -15,6 +15,17 @@ const TALEP_TURU = {
   DIGER: 'Diğer',
 };
 
+const EK_TURU = {
+  KIRA_SOZLESMESI: 'Kira sözleşmesi',
+  TAPU: 'Tapu',
+  FATURA: 'Fatura (elektrik, su, doğalgaz)',
+  DIGER: 'Diğer',
+};
+
+function boyutYaz(bayt) {
+  return bayt < 1024 * 1024 ? `${Math.max(1, Math.round(bayt / 1024))} KB` : `${(bayt / 1024 / 1024).toFixed(1)} MB`;
+}
+
 function durumRozeti(durum) {
   return `<span class="rozet ${durum}">${DURUM_ETIKET[durum] || durum}</span>`;
 }

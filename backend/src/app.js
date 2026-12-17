@@ -15,6 +15,7 @@ app.use('/api/adres', require('./routes/adres'));
 app.use('/api/basvurular', require('./routes/basvuru'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/kvkk', require('./routes/kvkk'));
+app.use('/api', require('./routes/bildirim'));
 app.use('/api', require('./routes/belge'));
 app.use('/api', bulunamadi);
 

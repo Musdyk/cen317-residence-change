@@ -17,6 +17,8 @@
 
     <div id="mesaj" class="mesaj"></div>
 
+    <section class="kart vurgulu" id="sorular" aria-labelledby="sorularBaslik" hidden></section>
+
     <section class="kart" id="detay" aria-labelledby="detayBaslik" hidden></section>
 
     <div class="kart">
@@ -38,15 +40,28 @@
     const detay = document.getElementById('detay');
     const liste = document.getElementById('liste');
 
+    const ACIK = ['BEKLEMEDE', 'INCELEMEDE'];
+
     function detayCiz(b) {
+      const acik = ACIK.includes(b.durum);
       detay.hidden = false;
       detay.innerHTML = `
         <h2 id="detayBaslik" tabindex="-1">Başvuru ${kacis(b.takipNo)} ${durumRozeti(b.durum)}</h2>
+        ${acik && b.belgeIstegi ? `<div class="mesaj ${b.belgeIstegi.karsilandi ? 'bilgi' : 'uyari'} goster" role="status">
+          <strong>Sizden belge istendi (${tarih(b.belgeIstegi.tarih)}):</strong> ${kacis(b.belgeIstegi.metin)}
+          ${b.belgeIstegi.karsilandi ? '<br>Bu istekten sonra belge yüklediniz; başvurunuz inceleniyor.' : ''}</div>` : ''}
         ${asamalarHtml(b)}
         ${basvuruBilgileriHtml(b)}
+        <h3 style="margin-top:26px">Ek belgeler</h3>
+        ${eklerHtml(b, { silinebilir: acik })}
+        ${acik && b.ekler.length < 5 ? `<form class="ek-yukle" id="ekForm">
+          <div><label for="ekTur">Belge türü</label><select id="ekTur">${Object.entries(EK_TURU).map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('')}</select></div>
+          <div><label for="ekDosya">Dosya (PDF, JPG veya PNG, en çok 5 MB)</label><input id="ekDosya" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
+          <button type="submit">Belgeyi yükle</button>
+        </form>` : ''}
         ${b.belge || b.durum === 'BEKLEMEDE' ? `<div class="satir">
           ${b.belge ? `<button type="button" class="yesil" id="pdfBtn">Belgeyi aç (PDF)</button>
-            <span class="kucuk">Belge no: ${kacis(b.belge.belgeNo)}${b.belge.gecerli ? '' : ' (yeni adres değişikliği nedeniyle artık geçerli değil)'}</span>` : ''}
+            <span class="kucuk">Belge no: ${kacis(b.belge.belgeNo)}${b.belge.gecerli ? '' : ' (bu adresteki kaydınız sona erdiği için artık geçerli değil)'}</span>` : ''}
           ${b.durum === 'BEKLEMEDE' ? '<button type="button" class="ikincil" id="iptalBtn">Başvuruyu iptal et</button>' : ''}
         </div>` : ''}
         <h3 style="margin-top:26px">İşlem geçmişi</h3>
@@ -55,7 +70,85 @@
       document.getElementById('pdfBtn')?.addEventListener('click', () =>
         pdfAc(b.belge.belgeNo).catch((err) => mesajGoster(mesaj, err.message)));
       document.getElementById('iptalBtn')?.addEventListener('click', () => iptalEt(b.takipNo));
+      document.getElementById('ekForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        mesgul(e.submitter, () => ekYukle(b.takipNo));
+      });
     }
+
+    async function ekYukle(takipNo) {
+      const dosya = document.getElementById('ekDosya').files[0];
+      if (!dosya) return;
+      if (dosya.size > 5 * 1024 * 1024) return mesajGoster(mesaj, 'Dosya 5 MB’tan büyük olamaz.');
+      const q = new URLSearchParams({ tur: document.getElementById('ekTur').value, ad: dosya.name });
+      try {
+        await dosyaYukle(`/basvurular/${encodeURIComponent(takipNo)}/ekler?${q}`, dosya);
+        await detayGoster(takipNo);
+        mesajGoster(mesaj, 'Belge yüklendi. Başvurunuzu inceleyen personel görebilir.', 'basari');
+      } catch (err) {
+        await detayGoster(takipNo);
+        mesajGoster(mesaj, err.message);
+      }
+      mesaj.scrollIntoView({ block: 'center' });
+    }
+
+    async function ekSil(takipNo, id) {
+      const onay = await onayIste({ baslik: 'Belge silinsin mi?', metin: 'Bu belge başvurunuzdan kaldırılacak.', onay: 'Belgeyi sil' });
+      if (!onay) return;
+      try {
+        await api(`/basvurular/${encodeURIComponent(takipNo)}/ekler/${id}`, { method: 'DELETE' });
+        await detayGoster(takipNo);
+        mesajGoster(mesaj, 'Belge silindi.', 'basari');
+      } catch (err) {
+        await detayGoster(takipNo);
+        mesajGoster(mesaj, err.message);
+      }
+      mesaj.scrollIntoView({ block: 'center' });
+    }
+
+    // ---------- "Bu adresten taşındınız mı?" ----------
+    const sorular = document.getElementById('sorular');
+
+    async function sorulariYukle() {
+      let liste;
+      try { liste = await api('/sakin-sorulari'); } catch { return; }
+      sorular.hidden = !liste.length;
+      sorular.innerHTML = liste.length ? `
+        <h2 id="sorularBaslik">Adresinizle ilgili yanıt bekleyen soru</h2>
+        ${liste.map((s) => `<div class="soru">
+          <p>Kayıtlı adresiniz <strong>${kacis(s.adres)}</strong> için başka bir kişi adres değişikliği başvurusu yaptı
+            (${tarih(s.olusturma)}). Bir dairede yalnızca bir kişi kayıtlı olabildiği için bu adreste hâlâ oturup oturmadığınızı öğrenmemiz gerekiyor.</p>
+          <div class="satir">
+            <button type="button" data-soru="${s.id}" data-tasindi="1">Bu adresten taşındım</button>
+            <button type="button" class="ikincil" data-soru="${s.id}" data-tasindi="0">Hâlâ bu adreste oturuyorum</button>
+          </div></div>`).join('')}
+        <p class="kucuk">Başvuranın kimliği size, sizin kimliğiniz de başvurana gösterilmez.</p>` : '';
+      if (location.hash === '#sorular' && liste.length) sorular.scrollIntoView();
+    }
+
+    sorular.addEventListener('click', async (e) => {
+      const { soru, tasindi } = e.target.dataset;
+      if (!soru) return;
+      if (tasindi === '1') {
+        const onay = await onayIste({
+          baslik: 'Bu adresten taşındınız mı?',
+          metin: 'Onaylarsanız bu adres kaydınızdan silinir ve bu adrese ait belgeniz geçersiz olur. Yeni adresinizi ayrıca bildirmeniz gerekir.',
+          onay: 'Evet, taşındım',
+        });
+        if (!onay) return;
+      }
+      try {
+        const r = await api(`/sakin-sorulari/${soru}/yanit`, { method: 'POST', govde: { tasindi: tasindi === '1' } });
+        mesajGoster(mesaj, {
+          TASINDI: 'Adres kaydınız silindi. Yeni adresinizi "Yeni Başvuru" sayfasından bildirmeyi unutmayın.',
+          ITIRAZ: 'Yanıtınız kaydedildi. Bu adresteki kaydınız devam ediyor.',
+          GECERSIZ: 'Bu adres artık kayıtlı adresiniz olmadığı için soru kapatıldı.',
+        }[r.durum], r.durum === 'TASINDI' ? 'uyari' : 'basari');
+      } catch (err) { mesajGoster(mesaj, err.message); }
+      mesaj.scrollIntoView({ block: 'center' });
+      sorulariYukle();
+      listeYukle();
+    });
 
     async function iptalEt(takipNo) {
       const onay = await onayIste({
@@ -69,6 +162,7 @@
         mesajGoster(mesaj, 'Başvurunuz iptal edildi.', 'basari');
       } catch (err) {
         mesajGoster(mesaj, err.message);
+        await detayGoster(takipNo); // başvuru bu arada değişmiş olabilir; düğmeler güncel duruma göre çizilsin
       }
       listeYukle();
     }
@@ -113,9 +207,16 @@
       }
     });
 
+    detay.addEventListener('click', (e) => {
+      const { ek, no, ekSil: silId } = e.target.dataset;
+      if (ek) ekAc(no, ek).catch((err) => mesajGoster(mesaj, err.message));
+      if (silId) ekSil(no, silId);
+    });
+
     if (sayfaHazirla({ rol: 'VATANDAS' })) {
+      sorulariYukle();
       const q = new URLSearchParams(location.search);
-      if (q.has('yeni')) mesajGoster(mesaj, `Başvurunuz alındı. Takip numaranız: ${q.get('no')}`, 'basari');
+      if (q.has('yeni')) mesajGoster(mesaj, `Başvurunuz alındı. Takip numaranız: ${q.get('no')}. Kira sözleşmesi, tapu veya fatura gibi belgeleri aşağıdan ekleyebilirsiniz.`, 'basari');
       if (q.get('no')) detayGoster(q.get('no'));
       listeYukle();
     }

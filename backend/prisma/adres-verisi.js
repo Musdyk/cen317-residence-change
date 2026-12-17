@@ -1,6 +1,6 @@
-// Örnek adres verisi: il → ilçe → mahalle → { merkez: [enlem, boylam], sokaklar, tip }.
-// Mahalle merkezleri yaklaşıktır; binalar merkezin etrafına üretilir, gerçek bina kayıtları değildir.
-// tip verilmezse her sokakta 4 bina (1, 3, 5, 7), her binada 6 daire olur. Diğer tipler:
+// Mahalle listesi: il → ilçe → mahalle → { merkez, sokaklar, tip }.
+// adres-osm.json'da olan mahallelerde gerçek binalar kullanılır, buradaki sokaklar/merkez/tip yalnızca
+// diğerleri içindir (binalar merkezin etrafına üretilir). tip verilmezse 'standart':
 const TIPLER = {
   standart: { binalar: ['1', '3', '5', '7'], daireler: ['1', '2', '3', '4', '5', '6'] },
   // Harfli kapı numaraları ve zemin kat
@@ -82,6 +82,22 @@ const VERI = {
       'Kalkınma': { merkez: [40.9930, 39.7690], sokaklar: ['Farabi Caddesi', 'Adnan Kahveci Bulvarı'] },
     },
   },
+  Adana: {
+    'Seyhan': {
+      'Reşatbey': { merkez: [36.9960, 35.3240], sokaklar: ['Atatürk Caddesi', 'Ziyapaşa Bulvarı', 'Cumhuriyet Caddesi'] },
+      'Kurtuluş': { merkez: [37.0000, 35.3150], sokaklar: ['Gazipaşa Bulvarı', '64005. Sokak'], tip: 'karma' },
+    },
+    'Çukurova': {
+      'Huzurevleri': { merkez: [37.0430, 35.2900], sokaklar: ['Turgut Özal Bulvarı', '77208. Sokak'], tip: 'site' },
+      'Toros': { merkez: [37.0300, 35.3080], sokaklar: ['Toros Caddesi', '78057. Sokak'] },
+    },
+    'Yüreğir': {
+      'Kiremithane': { merkez: [36.9980, 35.3500], sokaklar: ['Hacı Ömer Sabancı Caddesi', '1. Sokak'] },
+    },
+    'Sarıçam': {
+      'Balcalı': { merkez: [37.0580, 35.3550], sokaklar: ['Üniversite Caddesi', 'Balcalı Caddesi'], tip: 'mustakil' },
+    },
+  },
   Gaziantep: {
     'Şehitkamil': {
       'İbrahimli': { merkez: [37.0850, 37.3450], sokaklar: ['Üniversite Bulvarı', 'Muammer Aksoy Bulvarı'], tip: 'site' },
@@ -89,4 +105,7 @@ const VERI = {
   },
 };
 
-module.exports = { VERI, TIPLER };
+// osm-indir.js: bir mahalleden en çok kaç sokak, sokak başına en çok kaç bina alınır.
+const SINIR = { sokak: 6, sokakBasinaBina: 6 };
+
+module.exports = { VERI, TIPLER, SINIR };

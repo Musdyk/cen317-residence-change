@@ -42,7 +42,7 @@ router.get('/dogrula/:belgeNo', async (req, res) => {
     gecerli: belge.gecerli,
     durumMesaji: belge.gecerli
       ? 'Belge geçerlidir.'
-      : 'Belge sahibinin daha sonra adres değişikliği yapılmıştır; bu belge artık geçerli değildir.',
+      : 'Bu belge artık geçerli değildir: belge sahibinin bu adresteki kaydı sona ermiştir.',
     belgeNo: belge.belgeNo,
     olusturma: belge.olusturma,
     sha256: belge.sha256,

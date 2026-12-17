@@ -20,14 +20,51 @@ function cerceveCiz() {
       <a class="logo" href="${baglantilar[0][0]}">${LOGO}<span>İkametgâh Adres Değişikliği<small>Çevrimiçi adres bildirimi</small></span></a>
       <nav aria-label="Ana menü">${baglantilar
         .map(([href, ad]) => `<a href="${href}"${href === sayfa ? ' aria-current="page"' : ''}>${ad}</a>`).join('')}</nav>
-      ${k ? `<div class="kullanici"><span>${kacis(k.ad)} ${kacis(k.soyad)}${k.rol === 'ADMIN' ? ' (yönetici)' : ''}</span>
+      ${k ? `<div class="kullanici">${k.rol === 'VATANDAS' ? '<button type="button" class="ikincil mini zil" id="zilBtn" aria-label="Bildirimler">Bildirimler</button>' : ''}
+        <span>${kacis(k.ad)} ${kacis(k.soyad)}${k.rol === 'ADMIN' ? ' (yönetici)' : ''}</span>
         <button type="button" class="ikincil mini" id="cikisBtn">Çıkış</button></div>` : ''}
     </div>`;
   document.getElementById('cikisBtn')?.addEventListener('click', () => oturum.cikis());
+  const zil = document.getElementById('zilBtn');
+  if (zil) {
+    zil.addEventListener('click', bildirimleriGoster);
+    zilGuncelle();
+  }
 
   const alt = document.querySelector('footer');
   alt.className = 'alt';
   alt.innerHTML = '<div class="alt-ic">CEN317 ders projesi, Takım 29. Resmî bir kamu hizmeti değildir; adres kayıtları örnek veridir. <a href="kvkk.html">KVKK aydınlatma metni</a></div>';
+}
+
+// ---------- Bildirimler ----------
+
+let sonBildirimler = null;
+
+async function zilGuncelle() {
+  const zil = document.getElementById('zilBtn');
+  if (!zil) return;
+  try { sonBildirimler = await api('/bildirimler'); } catch { return; }
+  const n = sonBildirimler.okunmamis;
+  zil.innerHTML = `Bildirimler${n ? ` <span class="sayi">${n > 9 ? '9+' : n}</span>` : ''}`;
+  zil.setAttribute('aria-label', n ? `Bildirimler, ${n} okunmamış` : 'Bildirimler');
+}
+
+async function bildirimleriGoster() {
+  if (!sonBildirimler) await zilGuncelle();
+  const kayitlar = sonBildirimler?.kayitlar ?? [];
+  const d = pencereAc(`
+    <h2>Bildirimler</h2>
+    ${kayitlar.length ? `<ul class="bildirimler">${kayitlar.map((b) => `
+      <li class="${b.okundu ? '' : 'yeni'}">
+        ${b.baglanti ? `<a href="${kacis(b.baglanti)}">${kacis(b.metin)}</a>` : kacis(b.metin)}
+        <span class="kucuk">${tarihSaat(b.olusturma)}</span></li>`).join('')}</ul>` : '<p>Henüz bildiriminiz yok.</p>'}
+    <div class="satir"><button type="button" class="ikincil" data-kapat>Kapat</button></div>`);
+  // Bağlantı aynı sayfaya (ör. #sorular) gidiyorsa pencere açık kalmasın.
+  d.addEventListener('click', (e) => { if (e.target.closest('a')) d.close(); });
+  if (sonBildirimler?.okunmamis) {
+    try { await api('/bildirimler/okundu', { method: 'POST' }); } catch { return; }
+    await zilGuncelle();
+  }
 }
 
 // Giriş yapılmamışsa veya rol uymuyorsa yönlendirir.
@@ -149,6 +186,15 @@ function basvuruBilgileriHtml(b) {
       <div><dt>Adres kodu / bina kodu</dt><dd>${kacis(b.yeniAdres.adresKodu)} / ${kacis(b.yeniAdres.binaKodu)}</dd></div>
       <div><dt>Taşınma tarihi</dt><dd>${tarih(b.tasinmaTarihi)}</dd></div>
     </dl>`;
+}
+
+// silinebilir: vatandaşın kendi açık başvurusu
+function eklerHtml(b, { silinebilir = false } = {}) {
+  if (!b.ekler?.length) return '<p class="kucuk">Eklenmiş belge yok.</p>';
+  return `<ul class="ekler">${b.ekler.map((e) => `
+    <li><span><strong>${kacis(EK_TURU[e.tur] || e.tur)}</strong> ${kacis(e.dosyaAdi)} <span class="kucuk">(${boyutYaz(e.boyut)}, ${tarihSaat(e.olusturma)})</span></span>
+      <span class="islem"><button type="button" class="ikincil mini" data-ek="${e.id}" data-no="${kacis(b.takipNo)}" aria-label="${kacis(e.dosyaAdi)} dosyasını aç">Aç</button>
+      ${silinebilir ? `<button type="button" class="ikincil mini" data-ek-sil="${e.id}" data-no="${kacis(b.takipNo)}" aria-label="${kacis(e.dosyaAdi)} dosyasını sil">Sil</button>` : ''}</span></li>`).join('')}</ul>`;
 }
 
 function gecmisHtml(b) {

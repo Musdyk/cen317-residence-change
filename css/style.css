@@ -119,6 +119,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .mesaj.goster { display: block; }
 .mesaj.hata { background: var(--hata-acik); color: var(--hata); border-color: #efb4b4; }
 .mesaj.basari { background: var(--yesil-acik); color: var(--yesil); border-color: #a9d8b8; }
+.mesaj.uyari { background: var(--sari-acik); color: var(--sari); border-color: #e9cf8f; }
 .mesaj.bilgi { background: var(--mavi-acik); color: var(--mavi); border-color: #b3cbe8; }
 
 .rozet { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
@@ -126,6 +127,21 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .rozet.INCELEMEDE { background: var(--mavi-acik); color: var(--mavi); }
 .rozet.ONAYLANDI { background: var(--yesil-acik); color: var(--yesil); }
 .rozet.REDDEDILDI { background: var(--hata-acik); color: var(--hata); }
+.rozet.dolu { background: var(--hata-acik); color: var(--hata); }
+.rozet.cakisma { background: var(--sari-acik); color: var(--sari); }
+.daire-notlari { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.zil .sayi { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--ana); color: #fff; font-size: .75rem; line-height: 20px; text-align: center; }
+.bildirimler, .ekler { list-style: none; padding: 0; margin: 0; }
+.bildirimler li { padding: 10px 0 10px 12px; border-bottom: 1px solid var(--cizgi); border-left: 3px solid transparent; display: grid; gap: 2px; }
+.bildirimler li.yeni { border-left-color: var(--ana); background: var(--ana-acik); }
+.ekler li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--cizgi); }
+.ekler .islem { display: flex; gap: 6px; }
+.ek-yukle { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
+.ek-yukle > div { flex: 1 1 200px; }
+.kart.vurgulu { border-left: 4px solid var(--sari); }
+.soru + .soru { border-top: 1px solid var(--cizgi); margin-top: 12px; }
+.rozet.ITIRAZ { background: var(--hata-acik); color: var(--hata); }
+.rozet.tamam { background: var(--yesil-acik); color: var(--yesil); }
 .rozet.IPTAL { background: #e8ebef; color: #475060; }
 
 .bilgiler { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px 28px; margin: 0; }

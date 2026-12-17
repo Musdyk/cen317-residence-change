@@ -8,10 +8,10 @@ const config = {
   maxKonumSapmasiM: Number(process.env.MAX_KONUM_SAPMASI_M) || 150,
   kvkk: {
     // kvkk.html değiştiğinde artırın: kullanıcılara yeni metin bir kez daha gösterilir.
-    aydinlatmaSurumu: '1.0',
+    aydinlatmaSurumu: '1.1',
     talepYanitGun: 30, // KVKK md. 13
-    // Saklama süreleri (gün). Değiştirirseniz kvkk.html'deki tabloyu da güncelleyin.
-    saklama: { basvuruGun: 730, erisimKaydiGun: 730, talepGun: 1095 },
+    // Saklama süreleri (gün). Değişirse kvkk.html'deki tablo da güncellenmeli.
+    saklama: { basvuruGun: 730, erisimKaydiGun: 730, talepGun: 1095, bildirimGun: 180, ekBelgeGun: 90, sakinSorusuGun: 730 },
   },
 };
 

@@ -19,16 +19,6 @@ async function girisGerekli(req, _res, next) {
   next();
 }
 
-// Herkese açık uçlarda: geçerli bir oturum varsa true. Oturumsuz isteği reddetmez.
-function girisVarMi(req) {
-  try {
-    jwt.verify((req.headers.authorization || '').replace(/^Bearer /, ''), config.jwtSecret);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function rolGerekli(...roller) {
   return (req, _res, next) => {
     if (!roller.includes(req.kullanici?.rol)) throw new HttpError(403, 'Bu işlem için yetkiniz yok.');
@@ -36,4 +26,4 @@ function rolGerekli(...roller) {
   };
 }
 
-module.exports = { girisGerekli, girisVarMi, rolGerekli };
+module.exports = { girisGerekli, rolGerekli };

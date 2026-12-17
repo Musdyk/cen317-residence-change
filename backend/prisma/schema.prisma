@@ -68,6 +68,7 @@ model BagimsizBolum {
   sakinler          Kullanici[]
   eskiBasvurular    Basvuru[]   @relation("EskiAdres")
   yeniBasvurular    Basvuru[]   @relation("YeniAdres")
+  sakinSorulari     SakinSorusu[]
 
   @@unique([binaId, daireNo])
 }
@@ -96,6 +97,8 @@ model Kullanici {
   yaptigiErisimler    ErisimKaydi[] @relation("ErisenKisi")
   veriTalepleri       VeriTalebi[]  @relation("TalepSahibi")
   yanitladigiTalepler VeriTalebi[]  @relation("Yanitlayan")
+  sakinSorulari       SakinSorusu[] @relation("SorulanSakin")
+  bildirimler         Bildirim[]
 }
 
 model Basvuru {
@@ -110,11 +113,16 @@ model Basvuru {
   tasinmaTarihi DateTime
   durum         String         @default("BEKLEMEDE") // BEKLEMEDE | INCELEMEDE | ONAYLANDI | REDDEDILDI | IPTAL
   redGerekcesi  String?
+  // Yöneticinin vatandaştan istediği ek belge (ör. "Kira sözleşmenizi yükleyin")
+  belgeIstegi       String?
+  belgeIstegiTarihi DateTime?
   olusturma     DateTime       @default(now())
   guncelleme    DateTime       @updatedAt
 
-  gecmis BasvuruGecmisi[]
-  belge  Belge?
+  gecmis        BasvuruGecmisi[]
+  belge         Belge?
+  ekler         EkBelge[]
+  sakinSorulari SakinSorusu[]
 
   @@index([kullaniciId])
   @@index([durum])
@@ -192,4 +200,58 @@ model ImhaKaydi {
   belge       Int      @default(0)
   erisimKaydi Int      @default(0)
   talep       Int      @default(0)
+  ekBelge     Int      @default(0)
+  bildirim    Int      @default(0)
+  sakinSorusu Int      @default(0)
+}
+
+// ---------- Sakin onayı, bildirimler, ek belgeler ----------
+
+// Dolu bir daireye yapılan başvuru incelemeye alınınca dairede kayıtlı kişiye "Bu adresten taşındınız mı?" diye sorulur.
+// Başvuranın kimliği sakine, sakinin kimliği başvurana gösterilmez.
+// Kayıt sakinin verisidir: başvuru silinse de (başvuranın hesabı silinirse) sakinin yanıtı kendi saklama süresince kalır.
+model SakinSorusu {
+  id          Int           @id @default(autoincrement())
+  basvuruId   Int?
+  basvuru     Basvuru?      @relation(fields: [basvuruId], references: [id], onDelete: SetNull)
+  sakinId     Int
+  sakin       Kullanici     @relation("SorulanSakin", fields: [sakinId], references: [id], onDelete: Cascade)
+  bolumId     Int
+  bolum       BagimsizBolum @relation(fields: [bolumId], references: [id])
+  durum       String        @default("BEKLIYOR") // BEKLIYOR | TASINDI | ITIRAZ | GECERSIZ
+  olusturma   DateTime      @default(now())
+  yanitTarihi DateTime?
+
+  @@index([sakinId])
+  @@index([basvuruId])
+}
+
+// Uygulama içi bildirim (e-posta/SMS kullanılmaz).
+model Bildirim {
+  id          Int       @id @default(autoincrement())
+  kullaniciId Int
+  kullanici   Kullanici @relation(fields: [kullaniciId], references: [id], onDelete: Cascade)
+  metin       String
+  baglanti    String?
+  okundu      Boolean   @default(false)
+  olusturma   DateTime  @default(now())
+
+  @@index([kullaniciId, okundu])
+  @@index([olusturma])
+}
+
+// Vatandaşın başvurusuna eklediği belge (kira sözleşmesi, tapu, fatura...). İçerik veritabanında tutulur.
+model EkBelge {
+  id        Int      @id @default(autoincrement())
+  basvuruId Int
+  basvuru   Basvuru  @relation(fields: [basvuruId], references: [id], onDelete: Cascade)
+  tur       String   // KIRA_SOZLESMESI | TAPU | FATURA | DIGER
+  dosyaAdi  String
+  mimeTuru  String
+  boyut     Int
+  icerik    Bytes
+  sha256    String
+  olusturma DateTime @default(now())
+
+  @@index([basvuruId])
 }

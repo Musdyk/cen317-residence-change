@@ -19,7 +19,7 @@
 
     <div class="kart">
       <div class="ara">
-        <label for="ara">Takip no, T.C. Kimlik No veya soyad ara</label>
+        <label for="ara">Takip no, soyad veya T.C. Kimlik No (11 hanenin tamamı) ile ara</label>
         <input id="ara" type="search" maxlength="60" autocomplete="off">
       </div>
 
@@ -56,11 +56,36 @@
       INCELEMEDE: [['ONAYLANDI', 'Onayla', 'yesil'], ['REDDEDILDI', 'Reddet', 'ikincil']],
     };
 
-    function islemDugmeleri(b, boyut = 'mini') {
+    // Daire doluysa Onayla düğmesi hiç çıkmaz (sunucu da reddeder).
+    function islemDugmeleri(b, boyut = 'mini', ayrinti = false) {
       const no = kacis(b.takipNo);
-      return (ISLEMLER[b.durum] || []).map(([durum, yazi, sinif]) =>
+      return (ISLEMLER[b.durum] || []).filter(([durum]) => !(durum === 'ONAYLANDI' && b.daire?.dolu)).map(([durum, yazi, sinif]) =>
         `<button type="button" class="${sinif} ${boyut}" data-no="${no}" data-durum="${durum}" aria-label="${no}: ${yazi}">${yazi}</button>`).join('') +
+        (ayrinti && ISLEMLER[b.durum] ? `<button type="button" class="ikincil ${boyut}" data-no="${no}" data-belge-iste="1">Belge iste</button>` : '') +
         (b.belge ? `<button type="button" class="ikincil ${boyut}" data-pdf="${kacis(b.belge.belgeNo)}" aria-label="${no}: PDF belgesini aç">PDF</button>` : '');
+    }
+
+    function daireUyarisi(b) {
+      const d = b.daire;
+      const notlar = [];
+      if (d?.dolu) notlar.push('<span class="rozet dolu">Daire dolu</span>');
+      if (d?.dolu && d.sakinYaniti === 'BEKLIYOR') notlar.push('<span class="rozet cakisma">Sakinin yanıtı bekleniyor</span>');
+      if (d?.sakinYaniti === 'ITIRAZ') notlar.push('<span class="rozet ITIRAZ">Sakin hâlâ orada oturuyor</span>');
+      if (d && !d.dolu && d.sakinYaniti === 'TASINDI') notlar.push('<span class="rozet tamam">Önceki sakin taşındı</span>');
+      if (d?.digerAcikBasvuru) notlar.push(`<span class="rozet cakisma">Bu daireye ${d.digerAcikBasvuru} başvuru daha var</span>`);
+      if (b.ekSayisi) notlar.push(`<span class="rozet INCELEMEDE">${b.ekSayisi} ek belge</span>`);
+      if (d && b.belgeIstegi) notlar.push(b.belgeIstegi.karsilandi ? '<span class="rozet tamam">İstenen belge yüklendi</span>' : '<span class="rozet BEKLEMEDE">Belge istendi</span>');
+      return notlar.length ? `<div class="daire-notlari">${notlar.join(' ')}</div>` : '';
+    }
+
+    // [metin, mesaj türü]
+    function daireUyariMetni(d) {
+      if (d?.dolu && d.sakinYaniti === 'BEKLIYOR') return ['Seçilen dairede kayıtlı başka biri var. Sisteme kayıtlı bu kişiye "Bu adresten taşındınız mı?" diye soruldu. Taşındığını bildirirse başvuruyu onaylayabilirsiniz; o zamana kadar onay verilemez.', 'uyari'];
+      if (d?.dolu && d.sakinYaniti === 'ITIRAZ') return ['Dairede kayıtlı kişi hâlâ bu adreste oturduğunu bildirdi. Başvuru onaylanamaz; gerekçe yazarak reddedin.', 'hata'];
+      if (d?.dolu) return ['Seçilen dairede kayıtlı başka biri var. Bu başvuru onaylanamaz; gerekçe yazarak reddedebilirsiniz.', 'uyari'];
+      if (d?.sakinYaniti === 'TASINDI') return ['Dairede önceden kayıtlı kişi taşındığını bildirdi; daire artık boş.', 'bilgi'];
+      if (d?.digerAcikBasvuru) return [`Aynı daireye ${d.digerAcikBasvuru} sonuçlanmamış başvuru daha var. Yalnızca biri onaylanabilir; ilk onaylanan daireyi doldurur.`, 'uyari'];
+      return null;
     }
 
     async function sayaclariYukle() {
@@ -95,12 +120,12 @@
               <td class="kod" data-ad="Takip no"><button type="button" class="baglanti" data-detay="${kacis(b.takipNo)}" aria-label="${kacis(b.takipNo)} ayrıntılarını göster">${kacis(b.takipNo)}</button>
                 <br><span class="kucuk">${tarihSaat(b.olusturma)}</span></td>
               <td data-ad="Başvuran">${kacis(b.basvuran.ad)} ${kacis(b.basvuran.soyad)}<br><span class="kucuk">${kacis(b.basvuran.tcNo)}</span></td>
-              <td data-ad="Yeni adres">${kacis(b.yeniAdres.metin)}</td>
+              <td data-ad="Yeni adres">${kacis(b.yeniAdres.metin)}${daireUyarisi(b)}</td>
               <td data-ad="Taşınma">${tarih(b.tasinmaTarihi)}</td>
               <td data-ad="Durum">${durumRozeti(b.durum)}</td>
               <td><div class="islem">${islemDugmeleri(b)}</div></td>
             </tr>`).join('')
-        : `<tr><td colspan="6" class="bos">${el('ara').value.trim() ? 'Aramanızla eşleşen başvuru yok.' : 'Bu durumda başvuru yok.'}</td></tr>`;
+        : `<tr><td colspan="6" class="bos">${el('ara').value.trim() ? 'Aramanızla eşleşen başvuru yok. T.C. ile arıyorsanız 11 hanenin tamamını yazın.' : 'Bu durumda başvuru yok.'}</td></tr>`;
 
       el('sayfaBilgi').textContent = `Sayfa ${sayfa} / ${sayfaSayisi}, toplam ${r.toplam} başvuru`;
       el('onceki').disabled = sayfa <= 1;
@@ -108,7 +133,10 @@
     }
 
     async function yenile() {
-      try { await Promise.all([sayaclariYukle(), listeYukle()]); } catch (err) { mesajGoster(mesaj, err.message); }
+      try { await Promise.all([sayaclariYukle(), listeYukle()]); } catch (err) {
+        if (!kayitlar.length) liste.innerHTML = '<tr><td colspan="6" class="bos">Liste yüklenemedi.</td></tr>';
+        mesajGoster(mesaj, err.message);
+      }
     }
 
     async function durumDegistir(b, durum) {
@@ -132,8 +160,9 @@
         if (!onay) return;
       }
       try {
-        await api(`/admin/basvurular/${encodeURIComponent(b.takipNo)}/durum`, { method: 'PATCH', govde: { durum, aciklama } });
-        mesajGoster(mesaj, `${b.takipNo} numaralı başvurunun yeni durumu: ${DURUM_ETIKET[durum]}.`, 'basari');
+        const yeni = await api(`/admin/basvurular/${encodeURIComponent(b.takipNo)}/durum`, { method: 'PATCH', govde: { durum, aciklama } });
+        const [uyari, tur] = daireUyariMetni(yeni.daire) ?? [];
+        mesajGoster(mesaj, `${b.takipNo} numaralı başvurunun yeni durumu: ${DURUM_ETIKET[durum]}.${uyari ? ` ${uyari}` : ''}`, tur === 'uyari' || tur === 'hata' ? 'uyari' : 'basari');
       } catch (err) { mesajGoster(mesaj, err.message); }
       await yenile();
     }
@@ -145,22 +174,44 @@
       const d = pencereAc(`
         <h2>Başvuru ${kacis(b.takipNo)} ${durumRozeti(b.durum)}</h2>
         <p>${kacis(b.basvuran.ad)} ${kacis(b.basvuran.soyad)}, T.C. Kimlik No ${kacis(b.basvuran.tcNo)}</p>
+        ${daireUyariMetni(b.daire) ? `<div class="mesaj ${daireUyariMetni(b.daire)[1]} goster" role="status">${kacis(daireUyariMetni(b.daire)[0])}</div>` : ''}
+        ${b.daire && b.belgeIstegi ? `<p class="kucuk"><strong>İstenen belge (${tarih(b.belgeIstegi.tarih)}):</strong> ${kacis(b.belgeIstegi.metin)}</p>` : ''}
         ${asamalarHtml(b)}
         ${basvuruBilgileriHtml(b)}
+        <h3>Ek belgeler</h3>
+        ${eklerHtml(b)}
         <p class="kucuk" style="margin-top:14px">Bu ayrıntıyı açtığınız, başvuru sahibinin göreceği erişim kaydına yazıldı.</p>
         <h3>İşlem geçmişi</h3>
         ${gecmisHtml(b)}
-        <div class="satir"><button type="button" class="ikincil" data-kapat>Kapat</button>${islemDugmeleri(b, '')}</div>`, 'genis');
+        <div class="satir"><button type="button" class="ikincil" data-kapat>Kapat</button>${islemDugmeleri(b, '', true)}</div>`, 'genis');
       d.addEventListener('click', (e) => {
-        if (e.target.dataset.durum) d.close();
-        islemTiklandi(e);
+        if (e.target.dataset.durum || e.target.dataset.belgeIste) d.close();
+        islemTiklandi(e, b);
       });
     }
 
-    function islemTiklandi(e) {
-      const { no, durum, pdf, detay } = e.target.dataset;
-      const b = kayitlar.find((x) => x.takipNo === no);
-      if (pdf) pdfAc(pdf).catch((err) => mesajGoster(mesaj, err.message));
+    async function belgeIste(takipNo) {
+      const aciklama = await onayIste({
+        baslik: 'Ek belge iste',
+        metin: 'Başvuru sahibi bu açıklamayı başvuru sayfasında görecek ve bildirim alacak.',
+        alan: 'Hangi belge isteniyor? (ör. "Kira sözleşmenizin imzalı sayfasını yükleyin.")',
+        onay: 'Belge iste',
+      });
+      if (!aciklama) return;
+      try {
+        await api(`/admin/basvurular/${encodeURIComponent(takipNo)}/belge-iste`, { method: 'POST', govde: { aciklama } });
+        mesajGoster(mesaj, `${takipNo} numaralı başvurunun sahibinden belge istendi.`, 'basari');
+      } catch (err) { mesajGoster(mesaj, err.message); }
+      await yenile();
+    }
+
+    // Pencereden gelindiyse pencerenin kaydı kullanılır, liste bu arada değişmiş olabilir.
+    function islemTiklandi(e, pencereKaydi) {
+      const { no, durum, pdf, detay, ek, belgeIste: iste } = e.target.dataset;
+      const b = pencereKaydi ?? kayitlar.find((x) => x.takipNo === no);
+      if (ek) ekAc(no, ek).catch((err) => mesajGoster(mesaj, err.message));
+      else if (iste) belgeIste(no);
+      else if (pdf) pdfAc(pdf).catch((err) => mesajGoster(mesaj, err.message));
       else if (detay) detayAc(detay);
       else if (durum) durumDegistir(b, durum);
     }

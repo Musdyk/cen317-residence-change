@@ -67,7 +67,7 @@
   <script>
     const el = (id) => document.getElementById(id);
     const mesaj = el('mesaj');
-    const ISLEM = { BASVURU_GORUNTULEME: 'Başvuru ayrıntısı açıldı', BELGE_GORUNTULEME: 'Belge açıldı' };
+    const ISLEM = { BASVURU_GORUNTULEME: 'Başvuru ayrıntısı açıldı', BELGE_GORUNTULEME: 'Belge açıldı', EK_BELGE_GORUNTULEME: 'Eklediğiniz belge açıldı', TC_ILE_ARAMA: 'T.C. Kimlik No ile arama yapıldı' };
     let veriler = null;
 
     function ciz() {
@@ -81,6 +81,9 @@
         ...(k.eposta ? [['E-posta', k.eposta]] : []),
         ['Kayıtlı adres', mevcutAdres || 'Yok'],
         ['Başvuru ve belge', `${basvurular.length} başvuru, ${basvurular.filter((b) => b.belge).length} belge`],
+        ['Eklediğiniz belgeler', `${basvurular.reduce((n, b) => n + b.ekBelgeler.length, 0)} dosya`],
+        ['Bildirimler', `${veriler.bildirimler.length} bildirim`],
+        ...(veriler.sakinSorulari.length ? [['Adresinizle ilgili sorular', `${veriler.sakinSorulari.length} soru`]] : []),
         ['Hesap açılışı', tarihSaat(k.kayitTarihi)],
         ['Aydınlatma metni', aydinlatma.tarih ? `Sürüm ${aydinlatma.surum}, ${tarihSaat(aydinlatma.tarih)}` : 'Henüz okunmadı'],
       ];

@@ -5,6 +5,7 @@ const config = require('../config');
 const { HttpError, maskeleTc } = require('../utils/yardimci');
 const { girisGerekli, rolGerekli } = require('../middleware/auth');
 const { verileriTopla, talepCiktisi, hesapSil } = require('../services/kvkkServisi');
+const { bildir } = require('../services/bildirimServisi');
 
 const router = Router();
 router.use(girisGerekli);
@@ -82,6 +83,7 @@ router.patch('/admin/talepler/:id', rolGerekli('ADMIN'), async (req, res) => {
       if (t.tur !== 'DUZELTME') throw new HttpError(400, 'Ad ve soyad yalnızca düzeltme talebinde değiştirilebilir.');
       await tx.kullanici.update({ where: { id: t.kullaniciId }, data: duzeltme });
     }
+    await bildir(tx, t.kullaniciId, 'KVKK talebiniz yanıtlandı. Yanıtı Verilerim sayfasında görebilirsiniz.', 'verilerim.html');
     return t;
   });
   res.json(talepCiktisi(talep));

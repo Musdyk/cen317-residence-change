@@ -13,6 +13,8 @@ const { BOLUM_DETAY, adresOzeti } = require('../services/adresServisi');
 const router = Router();
 
 const tcAlani = z.string().refine(tc.gecerliMi, 'Geçersiz T.C. Kimlik No.');
+// Kayıtsız T.C.'de de bcrypt çalışsın, yanıt süresinden hesabın varlığı anlaşılmasın.
+const SAHTE_OZET = bcrypt.hashSync('kullanilmayan-sifre', 10);
 
 function tokenUret(kullanici) {
   return jwt.sign({ sub: kullanici.id, rol: kullanici.rol }, config.jwtSecret, {
@@ -37,7 +39,8 @@ router.post('/giris', async (req, res) => {
   const { tcNo, sifre } = z.object({ tcNo: z.string(), sifre: z.string() }).parse(req.body);
   girisDenemesi.denetle(req.ip, tcNo);
   const kullanici = await prisma.kullanici.findUnique({ where: { tcNo }, include: { mevcutBolum: { include: BOLUM_DETAY } } });
-  if (!kullanici || !(await bcrypt.compare(sifre, kullanici.sifreHash))) {
+  const sifreDogru = await bcrypt.compare(sifre, kullanici?.sifreHash ?? SAHTE_OZET);
+  if (!kullanici || !sifreDogru) {
     girisDenemesi.hatali(req.ip, tcNo);
     throw new HttpError(401, 'T.C. Kimlik No veya şifre hatalı.');
   }
@@ -49,8 +52,8 @@ router.post('/kayit', async (req, res) => {
   const veri = z
     .object({
       tcNo: tcAlani,
-      ad: z.string().trim().min(2).max(60),
-      soyad: z.string().trim().min(2).max(60),
+      ad: z.string().trim().min(2, 'Ad en az 2 karakter olmalı.').max(60, 'Ad en çok 60 karakter olabilir.'),
+      soyad: z.string().trim().min(2, 'Soyad en az 2 karakter olmalı.').max(60, 'Soyad en çok 60 karakter olabilir.'),
       sifre: z.string().min(8, 'Şifre en az 8 karakter olmalı.'),
       aydinlatmaOkundu: z.literal(true, { errorMap: () => ({ message: 'Kayıt için aydınlatma metnini okuduğunuzu belirtin.' }) }),
     })

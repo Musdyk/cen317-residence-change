@@ -60,7 +60,13 @@ before(async () => {
   await new Promise((r) => sunucu.once('listening', r));
   kok = `http://127.0.0.1:${sunucu.address().port}`;
   admin = (await istek('/api/auth/giris', { method: 'POST', govde: { tcNo: '10000000146', sifre: SIFRE } })).veri.token;
-  bolumler = await prisma.bagimsizBolum.findMany({ take: 500, orderBy: { id: 'asc' }, include: { bina: true } });
+  // Seed bazı dairelere kişi yerleştirir ve başvuru açar; testler yalnızca boş daireleri kullanır.
+  bolumler = await prisma.bagimsizBolum.findMany({
+    where: { sakinler: { none: {} }, yeniBasvurular: { none: {} } },
+    take: 500,
+    orderBy: { id: 'asc' },
+    include: { bina: true },
+  });
 });
 
 after(async () => {
@@ -215,30 +221,60 @@ describe('başvuru kuralları', () => {
     await onayla(token, bolumler[1].adresKodu);
     assert.equal((await basvur(token, { adresKodu: bolumler[1].adresKodu })).durum, 422);
   });
-  test('dolu daireye başvurulamaz, boşalınca başvurulabilir', async () => {
-    const [ev, baskaEv] = [bolumler[6], bolumler[8]];
+  test('dolu daireye başvurulabilir; yönetici uyarı görür ve onaylayamaz', async () => {
+    const ev = bolumler[6];
     const sahip = await yeniVatandas();
     await onayla(sahip, ev.adresKodu);
     const yeni = await yeniVatandas();
     const r = await basvur(yeni, { adresKodu: ev.adresKodu });
-    assert.equal(r.durum, 409);
-    assert.match(r.veri.hata, /uygun değil/);
-    const yol = `/api/adres/binalar/${ev.binaId}/bolumler`;
-    const liste = (await istek(yol, { token: yeni })).veri;
-    assert.ok((await istek(yol)).veri.every((d) => d.dolu === undefined), 'doluluk oturumsuz görülmemeli');
-    assert.equal(liste.find((d) => d.id === ev.id).dolu, true);
+    assert.equal(r.durum, 201);
+    assert.equal(r.veri.daire, undefined, 'vatandaş doluluğu görmemeli');
 
-    await onayla(sahip, baskaEv.adresKodu);
-    assert.equal((await basvur(yeni, { adresKodu: ev.adresKodu })).durum, 201);
+    // Daire listesinde doluluk kimseye verilmez.
+    const yol = `/api/adres/binalar/${ev.binaId}/bolumler`;
+    for (const token of [undefined, yeni]) {
+      assert.ok((await istek(yol, { token })).veri.every((d) => d.dolu === undefined));
+    }
+    assert.equal((await istek(`/api/basvurular/${r.veri.takipNo}`, { token: yeni })).veri.daire, undefined);
+
+    // Yönetici: listede, ayrıntıda ve incelemeye alırken uyarı
+    const incele = await durumYap(r.veri.takipNo, 'INCELEMEDE');
+    assert.equal(incele.durum, 200);
+    assert.deepEqual(incele.veri.daire, { dolu: true, digerAcikBasvuru: 0, sakinYaniti: 'BEKLIYOR' });
+    const { kayitlar: [k] } = (await istek(`/api/admin/basvurular?ara=${r.veri.takipNo}`, { token: admin })).veri;
+    assert.equal(k.daire.dolu, true);
+    assert.equal((await istek(`/api/basvurular/${r.veri.takipNo}`, { token: admin })).veri.daire.dolu, true);
+
+    const onay = await durumYap(r.veri.takipNo, 'ONAYLANDI');
+    assert.equal(onay.durum, 409);
+    assert.match(onay.veri.hata, /kayıtlı başka biri/);
+    assert.equal((await durumYap(r.veri.takipNo, 'REDDEDILDI', 'Daire dolu')).durum, 200);
   });
-  test('aynı daireye aynı anda başvuran iki kişiden yalnızca biri kabul edilir, iptalden sonra yer açılır', async () => {
+  test('dolu daire boşalınca bekleyen başvuru onaylanabilir', async () => {
+    const [ev, baskaEv] = [bolumler[7], bolumler[8]];
+    const sahip = await yeniVatandas();
+    await onayla(sahip, ev.adresKodu);
+    const yeni = await yeniVatandas();
+    const { veri } = await basvur(yeni, { adresKodu: ev.adresKodu });
+    await durumYap(veri.takipNo, 'INCELEMEDE');
+    await onayla(sahip, baskaEv.adresKodu); // eski sakin taşındı
+    const { kayitlar: [k] } = (await istek(`/api/admin/basvurular?ara=${veri.takipNo}`, { token: admin })).veri;
+    assert.equal(k.daire.dolu, false);
+    assert.equal((await durumYap(veri.takipNo, 'ONAYLANDI')).durum, 200);
+  });
+  test('aynı daireye birden çok başvuru alınır, yalnızca ilk onaylanan geçer', async () => {
     const { adresKodu } = bolumler[9];
     const kisiler = await Promise.all([1, 2, 3].map(yeniVatandas));
     const r = await Promise.all(kisiler.map((k) => basvur(k, { adresKodu })));
-    assert.deepEqual(r.map((x) => x.durum).sort(), [201, 409, 409]);
-    const i = r.findIndex((x) => x.durum === 201);
-    await istek(`/api/basvurular/${r[i].veri.takipNo}/iptal`, { method: 'POST', token: kisiler[i] });
-    assert.equal((await basvur(kisiler[(i + 1) % 3], { adresKodu })).durum, 201);
+    assert.deepEqual(r.map((x) => x.durum), [201, 201, 201]);
+    for (const x of r) await durumYap(x.veri.takipNo, 'INCELEMEDE');
+    const { kayitlar } = (await istek(`/api/admin/basvurular?ara=${r[0].veri.takipNo}`, { token: admin })).veri;
+    assert.deepEqual(kayitlar[0].daire, { dolu: false, digerAcikBasvuru: 2, sakinYaniti: null });
+
+    const onaylar = await Promise.all(r.map((x) => durumYap(x.veri.takipNo, 'ONAYLANDI')));
+    assert.deepEqual(onaylar.map((x) => x.durum).sort(), [200, 409, 409]);
+    const kalan = r.find((_, i) => onaylar[i].durum === 409).veri.takipNo;
+    assert.equal((await istek(`/api/basvurular/${kalan}`, { token: admin })).veri.daire.dolu, true);
   });
   test('kuraldan önce açılmış çakışan başvuruların yalnızca biri onaylanır', async () => {
     const [a, b] = [(await basvur(await yeniVatandas())).veri, (await basvur(await yeniVatandas())).veri];
@@ -457,6 +493,278 @@ describe('KVKK', () => {
     assert.equal(headers.get('cache-control'), 'no-store');
     assert.equal(headers.get('access-control-allow-origin'), null);
     assert.match(headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  });
+});
+
+describe('mevcut sakin onayı', () => {
+  // Sahibi oturan bir daireye yeni kişi başvurur ve başvuru incelemeye alınır.
+  async function doluDaireBasvurusu() {
+    const ev = bolumler[siradaki++];
+    const sakin = await yeniVatandas();
+    await onayla(sakin, ev.adresKodu);
+    const yeni = await yeniVatandas();
+    const { veri } = await basvur(yeni, { adresKodu: ev.adresKodu });
+    await durumYap(veri.takipNo, 'INCELEMEDE');
+    const sorular = (await istek('/api/sakin-sorulari', { token: sakin })).veri;
+    return { ev, sakin, yeni, takipNo: veri.takipNo, sorular };
+  }
+  const yanitla = (token, id, tasindi) => istek(`/api/sakin-sorulari/${id}/yanit`, { method: 'POST', token, govde: { tasindi } });
+
+  test('incelemeye alınınca sakine soru ve bildirim gider; başvuranın kimliği gösterilmez', async () => {
+    const { sakin, yeni, sorular } = await doluDaireBasvurusu();
+    assert.equal(sorular.length, 1);
+    assert.deepEqual(Object.keys(sorular[0]).sort(), ['adres', 'id', 'olusturma']);
+    const b = (await istek('/api/bildirimler', { token: sakin })).veri;
+    assert.match(b.kayitlar[0].metin, /hâlâ oturuyor musunuz/);
+    assert.deepEqual((await istek('/api/sakin-sorulari', { token: yeni })).veri, []);
+    assert.equal((await yanitla(yeni, sorular[0].id, true)).durum, 404, 'başkasının sorusu yanıtlanamaz');
+    assert.equal((await istek('/api/sakin-sorulari', { token: admin })).durum, 403);
+  });
+  test('"taşındım" yanıtı adresi boşaltır, belgeyi geçersiz yapar ve onaya izin verir', async () => {
+    const { sakin, takipNo, sorular } = await doluDaireBasvurusu();
+    const r = await yanitla(sakin, sorular[0].id, true);
+    assert.deepEqual(r.veri, { durum: 'TASINDI' });
+    assert.equal((await yanitla(sakin, sorular[0].id, false)).durum, 409, 'ikinci yanıt');
+    assert.equal((await istek('/api/auth/ben', { token: sakin })).veri.mevcutAdres, null);
+    const eskiBelge = (await istek('/api/basvurular/benim', { token: sakin })).veri[0].belge;
+    assert.equal(eskiBelge.gecerli, false);
+    const d = (await istek(`/api/basvurular/${takipNo}`, { token: admin })).veri.daire;
+    assert.deepEqual(d, { dolu: false, digerAcikBasvuru: 0, sakinYaniti: 'TASINDI' });
+    assert.equal((await durumYap(takipNo, 'ONAYLANDI')).durum, 200);
+  });
+  test('itiraz edilirse yönetici görür ve onaylayamaz; red sonrası soru kapanır', async () => {
+    const { sakin, takipNo, sorular } = await doluDaireBasvurusu();
+    assert.deepEqual((await yanitla(sakin, sorular[0].id, false)).veri, { durum: 'ITIRAZ' });
+    const d = (await istek(`/api/basvurular/${takipNo}`, { token: admin })).veri.daire;
+    assert.deepEqual(d, { dolu: true, digerAcikBasvuru: 0, sakinYaniti: 'ITIRAZ' });
+    assert.equal((await durumYap(takipNo, 'ONAYLANDI')).durum, 409);
+
+    const ikinci = await doluDaireBasvurusu();
+    await durumYap(ikinci.takipNo, 'REDDEDILDI', 'Daire dolu');
+    assert.deepEqual((await istek('/api/sakin-sorulari', { token: ikinci.sakin })).veri, []);
+    assert.equal((await yanitla(ikinci.sakin, ikinci.sorular[0].id, true)).durum, 409);
+  });
+  test('sakin bu arada başka adrese taşındıysa soru kapanır, yöneticiye bayat yanıt gösterilmez', async () => {
+    const { sakin, takipNo, sorular } = await doluDaireBasvurusu();
+    await onayla(sakin, bolumler[siradaki++].adresKodu);
+    assert.deepEqual((await istek('/api/sakin-sorulari', { token: sakin })).veri, []);
+    assert.equal((await yanitla(sakin, sorular[0].id, true)).durum, 409);
+    assert.notEqual((await istek('/api/auth/ben', { token: sakin })).veri.mevcutAdres, null);
+    const d = (await istek(`/api/basvurular/${takipNo}`, { token: admin })).veri.daire;
+    assert.deepEqual(d, { dolu: false, digerAcikBasvuru: 0, sakinYaniti: null });
+  });
+  test('eski sakin taşındıktan sonra daireye başkası yerleşirse "taşındı" yanıtı gösterilmez', async () => {
+    const { ev, sakin, takipNo: a, sorular } = await doluDaireBasvurusu();
+    const b = (await basvur(await yeniVatandas(), { adresKodu: ev.adresKodu })).veri.takipNo;
+    await durumYap(b, 'INCELEMEDE');
+    await yanitla(sakin, sorular[0].id, true);
+    assert.equal((await istek(`/api/basvurular/${b}`, { token: admin })).veri.daire.sakinYaniti, 'TASINDI');
+    assert.equal((await durumYap(a, 'ONAYLANDI')).durum, 200);
+    const d = (await istek(`/api/basvurular/${b}`, { token: admin })).veri.daire;
+    assert.deepEqual([d.dolu, d.sakinYaniti], [true, null]);
+  });
+  test('aynı daireye iki başvuru incelemeye alınınca sakine tek bildirim gider', async () => {
+    const { ev, sakin } = await doluDaireBasvurusu();
+    const b = (await basvur(await yeniVatandas(), { adresKodu: ev.adresKodu })).veri.takipNo;
+    await durumYap(b, 'INCELEMEDE');
+    const bildirimler = (await istek('/api/bildirimler', { token: sakin })).veri.kayitlar;
+    assert.equal(bildirimler.filter((x) => /hâlâ oturuyor/.test(x.metin)).length, 1);
+    assert.equal((await istek('/api/sakin-sorulari', { token: sakin })).veri.length, 1);
+  });
+  test('başvuranın hesabı silinse de sakinin yanıtı sakinin verisinde kalır', async () => {
+    const ev = bolumler[siradaki++];
+    const sakin = await yeniVatandas();
+    await onayla(sakin, ev.adresKodu);
+    const yeni = await yeniVatandas();
+    const { veri } = await basvur(yeni, { adresKodu: ev.adresKodu });
+    await durumYap(veri.takipNo, 'INCELEMEDE');
+    const [soru] = (await istek('/api/sakin-sorulari', { token: sakin })).veri;
+    await yanitla(sakin, soru.id, false);
+    await durumYap(veri.takipNo, 'REDDEDILDI', 'Daire dolu');
+    assert.equal((await istek('/api/kvkk/hesap', { method: 'DELETE', token: yeni, govde: { sifre: SIFRE } })).durum, 204);
+    const v = (await istek('/api/kvkk/verilerim', { token: sakin })).veri;
+    assert.deepEqual(v.sakinSorulari.map((x) => x.durum), ['ITIRAZ']);
+    const imha = await prisma.imhaKaydi.findFirst({ orderBy: { id: 'desc' } });
+    assert.ok(imha.bildirim >= 2, 'başvuranın bildirimleri imha kaydında sayılır');
+  });
+});
+
+describe('bildirimler', () => {
+  test('durum değişince başvurana bildirim gider, okundu yapılabilir', async () => {
+    const token = await yeniVatandas();
+    const { veri } = await basvur(token);
+    assert.equal((await istek('/api/bildirimler', { token })).veri.okunmamis, 0, 'kendi işlemi bildirim üretmez');
+    await durumYap(veri.takipNo, 'INCELEMEDE');
+    await durumYap(veri.takipNo, 'REDDEDILDI', 'Eksik bilgi');
+    const b = (await istek('/api/bildirimler', { token })).veri;
+    assert.equal(b.okunmamis, 2);
+    assert.match(b.kayitlar[0].metin, /reddedildi/);
+    assert.equal(b.kayitlar[0].baglanti, `tracking.html?no=${veri.takipNo}`);
+    assert.equal((await istek('/api/bildirimler/okundu', { method: 'POST', token })).durum, 204);
+    assert.equal((await istek('/api/bildirimler', { token })).veri.okunmamis, 0);
+    assert.equal((await istek('/api/bildirimler')).durum, 401);
+  });
+  test('KVKK talebi yanıtlanınca bildirim gider', async () => {
+    const token = await yeniVatandas();
+    const t = (await istek('/api/kvkk/talepler', { method: 'POST', token, govde: { tur: 'BILGI', aciklama: 'Verilerimle ilgili talep' } })).veri;
+    await istek(`/api/kvkk/admin/talepler/${t.id}`, { method: 'PATCH', token: admin, govde: { yanit: 'Yanıtlandı.' } });
+    assert.equal((await istek('/api/bildirimler', { token })).veri.kayitlar[0].baglanti, 'verilerim.html');
+  });
+});
+
+describe('ek belgeler', () => {
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]);
+  async function yukle(token, takipNo, icerik, { tur = 'KIRA_SOZLESMESI', ad = 'sözleşme.pdf' } = {}) {
+    const q = new URLSearchParams({ tur, ad });
+    const y = await fetch(`${kok}/api/basvurular/${takipNo}/ekler?${q}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+      body: icerik,
+    });
+    return { durum: y.status, veri: await y.json().catch(() => null) };
+  }
+
+  test('yüklenir, sahibi ve yönetici indirir, başkası indiremez; yönetici erişimi kaydedilir', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    const r = await yukle(token, b.takipNo, PDF, { ad: '../../etc/gizli.exe' });
+    assert.equal(r.durum, 201);
+    assert.deepEqual([r.veri.dosyaAdi, r.veri.mimeTuru, r.veri.boyut], ['gizli.pdf', 'application/pdf', PDF.length]);
+    const yol = `/api/basvurular/${b.takipNo}/ekler/${r.veri.id}`;
+    const indir = await istek(yol, { token });
+    assert.equal(indir.durum, 200);
+    assert.ok(indir.veri.equals(PDF));
+    assert.match(indir.headers.get('content-security-policy'), /sandbox/);
+    assert.equal((await istek(yol, { token: await yeniVatandas() })).durum, 404);
+    assert.equal((await istek(yol, { token: admin })).durum, 200);
+    const v = (await istek('/api/kvkk/verilerim', { token })).veri;
+    assert.ok(v.erisimKayitlari.some((e) => e.islem === 'EK_BELGE_GORUNTULEME'));
+    assert.equal(v.basvurular[0].ekBelgeler[0].dosyaAdi, 'gizli.pdf');
+    assert.equal((await istek(`/api/basvurular/${b.takipNo}`, { token })).veri.ekler.length, 1);
+    const { kayitlar: [k] } = (await istek(`/api/admin/basvurular?ara=${b.takipNo}`, { token: admin })).veri;
+    assert.deepEqual([k.ekSayisi, k.ekler], [1, undefined]);
+  });
+  test('tür, boyut ve adet sınırları', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    assert.equal((await yukle(token, b.takipNo, Buffer.from('<script>alert(1)</script>'))).durum, 415);
+    assert.equal((await yukle(token, b.takipNo, Buffer.alloc(0))).durum, 400);
+    assert.equal((await yukle(token, b.takipNo, PDF, { tur: 'YOK' })).durum, 400);
+    assert.equal((await yukle(token, b.takipNo, Buffer.concat([PDF, Buffer.alloc(5 * 1024 * 1024)]))).durum, 413);
+    const r = await Promise.all(Array.from({ length: 7 }, () => yukle(token, b.takipNo, PNG, { tur: 'FATURA', ad: 'fatura.png' })));
+    assert.deepEqual(r.map((x) => x.durum).sort(), [201, 201, 201, 201, 201, 409, 409]);
+    assert.equal(await prisma.ekBelge.count({ where: { basvuru: { takipNo: b.takipNo } } }), 5);
+  });
+  test('başkası yükleyemez ve silemez; sahibi siler; sonuçlanınca değiştirilemez', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    const baska = await yeniVatandas();
+    assert.equal((await yukle(baska, b.takipNo, PDF)).durum, 404);
+    assert.equal((await yukle(admin, b.takipNo, PDF)).durum, 403);
+    const ek = (await yukle(token, b.takipNo, PDF)).veri;
+    const yol = `/api/basvurular/${b.takipNo}/ekler/${ek.id}`;
+    assert.equal((await istek(yol, { method: 'DELETE', token: baska })).durum, 404);
+    assert.equal((await istek(yol, { method: 'DELETE', token })).durum, 204);
+    const ek2 = (await yukle(token, b.takipNo, PDF)).veri;
+    await istek(`/api/basvurular/${b.takipNo}/iptal`, { method: 'POST', token });
+    assert.equal((await yukle(token, b.takipNo, PDF)).durum, 409);
+    assert.equal((await istek(`/api/basvurular/${b.takipNo}/ekler/${ek2.id}`, { method: 'DELETE', token })).durum, 409);
+  });
+  test('yönetici belge ister: vatandaş görür ve bildirim alır', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    const iste = (govde, t = admin) => istek(`/api/admin/basvurular/${b.takipNo}/belge-iste`, { method: 'POST', token: t, govde });
+    assert.equal((await iste({ aciklama: 'x' })).durum, 400);
+    assert.equal((await iste({ aciklama: 'Kira sözleşmenizi yükleyin.' }, token)).durum, 403);
+    assert.equal((await iste({ aciklama: 'Kira sözleşmenizi yükleyin.' })).durum, 200);
+    const v = (await istek(`/api/basvurular/${b.takipNo}`, { token })).veri;
+    assert.equal(v.belgeIstegi.metin, 'Kira sözleşmenizi yükleyin.');
+    assert.match((await istek('/api/bildirimler', { token })).veri.kayitlar[0].metin, /ek belge istendi/);
+    await durumYap(b.takipNo, 'REDDEDILDI', 'Belge yok');
+    assert.equal((await iste({ aciklama: 'Tapu fotokopisi' })).durum, 409);
+  });
+  test('saklama: sonuçlanan başvurunun ek belgesi 90 gün, bildirim 180 gün sonra silinir', async () => {
+    const { suresiDolanlariImhaEt } = require('../src/services/kvkkServisi');
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    await yukle(token, b.takipNo, PDF);
+    const acik = (await basvur(await yeniVatandas())).veri;
+    await durumYap(b.takipNo, 'REDDEDILDI', 'Eksik');
+    const eski = new Date(Date.now() - 91 * 864e5);
+    await prisma.basvuru.updateMany({ where: { takipNo: { in: [b.takipNo, acik.takipNo] } }, data: { guncelleme: eski } });
+    const kisi = await prisma.basvuru.findUnique({ where: { takipNo: b.takipNo } });
+    await prisma.bildirim.updateMany({ where: { kullaniciId: kisi.kullaniciId }, data: { olusturma: new Date(Date.now() - 181 * 864e5) } });
+    const sonuc = await suresiDolanlariImhaEt();
+    assert.ok(sonuc.ekBelge >= 1 && sonuc.bildirim >= 1);
+    assert.equal(await prisma.ekBelge.count({ where: { basvuru: { takipNo: b.takipNo } } }), 0);
+    assert.equal(await prisma.basvuru.count({ where: { takipNo: b.takipNo } }), 1, 'başvurunun kendisi kalır');
+    assert.equal(await prisma.bildirim.count({ where: { kullaniciId: kisi.kullaniciId } }), 0);
+  });
+});
+
+describe('gizlilik ve tutarlılık', () => {
+  test('yönetici işlem yanıtları maskeli; tam veri yalnızca kayıtlı ayrıntıdan', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    for (const r of [await durumYap(b.takipNo, 'INCELEMEDE'),
+      await istek(`/api/admin/basvurular/${b.takipNo}/belge-iste`, { method: 'POST', token: admin, govde: { aciklama: 'Kira sözleşmesi' } })]) {
+      assert.equal(r.durum, 200);
+      assert.match(r.veri.basvuran.tcNo, /^\d{3}\*{6}\d{2}$/);
+      assert.deepEqual([r.veri.gecmis, r.veri.eskiAdres, r.veri.ekler, r.veri.basvuran.id], [undefined, undefined, undefined, undefined]);
+    }
+    assert.equal((await istek('/api/kvkk/verilerim', { token })).veri.erisimKayitlari.length, 0);
+  });
+  test('T.C. ile arama yalnızca tam eşleşmeyle çalışır ve erişim kaydına yazılır', async () => {
+    const tcNo = tc.uret(String(500000000 + ++sayac));
+    const token = (await istek('/api/auth/kayit', { method: 'POST', govde: { tcNo, ad: 'Arama', soyad: 'Deneme', sifre: SIFRE, aydinlatmaOkundu: true } })).veri.token;
+    await basvur(token);
+    const ara = (q) => istek(`/api/admin/basvurular?ara=${q}`, { token: admin });
+    assert.equal((await ara(tcNo.slice(0, 9))).veri.toplam, 0, 'kısmi T.C. eşleşmez');
+    assert.equal((await istek('/api/kvkk/verilerim', { token })).veri.erisimKayitlari.length, 0);
+    assert.equal((await ara(tcNo)).veri.toplam, 1);
+    assert.deepEqual((await istek('/api/kvkk/verilerim', { token })).veri.erisimKayitlari.map((e) => e.islem), ['TC_ILE_ARAMA']);
+  });
+  test('iptal ile aynı anda gelen belge yüklemesi sonuçlanmış başvuruya eklenmez', async () => {
+    const PDF = Buffer.from('%PDF-1.4\n%%EOF');
+    for (let i = 0; i < 3; i++) {
+      const token = await yeniVatandas();
+      const { veri: b } = await basvur(token);
+      const yukle = () => fetch(`${kok}/api/basvurular/${b.takipNo}/ekler?tur=DIGER&ad=a.pdf`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: PDF });
+      await Promise.all([yukle(), istek(`/api/basvurular/${b.takipNo}/iptal`, { method: 'POST', token }), yukle()]);
+      const ekler = await prisma.ekBelge.findMany({ where: { basvuru: { takipNo: b.takipNo } }, include: { basvuru: true } });
+      const iptal = await prisma.basvuruGecmisi.findFirst({ where: { basvuru: { takipNo: b.takipNo }, yeniDurum: 'IPTAL' } });
+      assert.ok(ekler.every((e) => e.olusturma <= iptal.tarih), 'iptalden sonra eklenen belge olmamalı');
+    }
+  });
+  test('vatandaş işlemi yapan personelin adını görmez, yönetici görür', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    await durumYap(b.takipNo, 'INCELEMEDE');
+    const vat = (await istek(`/api/basvurular/${b.takipNo}`, { token })).veri.gecmis.at(-1).degistiren;
+    const yon = (await istek(`/api/basvurular/${b.takipNo}`, { token: admin })).veri.gecmis.at(-1).degistiren;
+    assert.deepEqual(vat, { ad: 'Yetkili personel', rol: 'ADMIN' });
+    assert.equal(yon.ad, 'Sistem Yöneticisi');
+  });
+  test('belge isteği, sonradan belge yüklenince karşılandı görünür', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    await istek(`/api/admin/basvurular/${b.takipNo}/belge-iste`, { method: 'POST', token: admin, govde: { aciklama: 'Fatura yükleyin.' } });
+    assert.equal((await istek(`/api/basvurular/${b.takipNo}`, { token })).veri.belgeIstegi.karsilandi, false);
+    await fetch(`${kok}/api/basvurular/${b.takipNo}/ekler?tur=FATURA&ad=f.pdf`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: Buffer.from('%PDF-1.4') });
+    assert.equal((await istek(`/api/basvurular/${b.takipNo}`, { token })).veri.belgeIstegi.karsilandi, true);
+    const { kayitlar: [k] } = (await istek(`/api/admin/basvurular?ara=${b.takipNo}`, { token: admin })).veri;
+    assert.equal(k.belgeIstegi.karsilandi, true);
+  });
+  test('Türkçe hata mesajları: geçersiz geçiş ve kısa ad', async () => {
+    const token = await yeniVatandas();
+    const { veri: b } = await basvur(token);
+    await durumYap(b.takipNo, 'INCELEMEDE');
+    const r = await istek(`/api/basvurular/${b.takipNo}/iptal`, { method: 'POST', token });
+    assert.equal(r.veri.hata, 'incelemedeki başvuru iptal edilemez. Sayfayı yenileyin.');
+    const k = await istek('/api/auth/kayit', { method: 'POST', govde: { tcNo: tc.uret('644444444'), ad: 'A', soyad: 'Can', sifre: SIFRE, aydinlatmaOkundu: true } });
+    assert.equal(k.veri.detay[0].mesaj, 'Ad en az 2 karakter olmalı.');
   });
 });
 

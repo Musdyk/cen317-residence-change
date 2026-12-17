@@ -20,7 +20,7 @@ function adresSecici({ onDegisim = () => {}, onBilgi = () => {} } = {}) {
     { id: 'mahalle', yol: (u) => `/adres/ilceler/${u}/mahalleler`, ad: (x) => x.ad },
     { id: 'sokak', yol: (u) => `/adres/mahalleler/${u}/sokaklar`, ad: (x) => x.ad },
     { id: 'bina', yol: (u) => `/adres/sokaklar/${u}/binalar`, ad: (x) => `No: ${x.binaNo}` },
-    { id: 'bolum', yol: (u) => `/adres/binalar/${u}/bolumler`, ad: (x) => (/^\d/.test(x.daireNo) ? `Daire ${x.daireNo}` : x.daireNo) + (x.dolu ? ' (dolu)' : '') },
+    { id: 'bolum', yol: (u) => `/adres/binalar/${u}/bolumler`, ad: (x) => (/^\d/.test(x.daireNo) ? `Daire ${x.daireNo}` : x.daireNo) },
   ];
   const secili = (id) => Number(el(id).value) || null;
 
@@ -166,7 +166,7 @@ function adresSecici({ onDegisim = () => {}, onBilgi = () => {} } = {}) {
     if (no !== islemNo) return false;
     if (s.id === 'bolum') bolumler = kayitlar;
     el(s.id).innerHTML = '<option value="">Seçiniz</option>' +
-      kayitlar.map((x) => `<option value="${x.id}"${x.dolu ? ' disabled' : ''}>${kacis(s.ad(x))}</option>`).join('');
+      kayitlar.map((x) => `<option value="${x.id}">${kacis(s.ad(x))}</option>`).join('');
     el(s.id).disabled = false;
     return true;
   }

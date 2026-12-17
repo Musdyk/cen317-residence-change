@@ -3,8 +3,6 @@ const { z } = require('zod');
 const prisma = require('../db');
 const config = require('../config');
 const { adresDogrula, adresOzeti } = require('../services/adresServisi');
-const { girisVarMi } = require('../middleware/auth');
-const { ACIK_DURUMLAR } = require('../services/basvuruServisi');
 
 // Ön yüzdeki ardışık açılır listeler için: il → ilçe → mahalle → sokak → bina → daire.
 const router = Router();
@@ -62,24 +60,13 @@ router.get('/sokaklar/:id/binalar', async (req, res) => {
   res.json(binalar);
 });
 
-// `dolu`: dairede kayıtlı biri veya sonuçlanmamış bir başvuru var, yeni başvuru yapılamaz.
-// Bir evde oturan olup olmadığı herkese açık edilmez: yalnızca giriş yapmış kullanıcıya gönderilir.
+// Doluluk bilgisi verilmez; onu yalnızca yönetici görür.
 router.get('/binalar/:id/bolumler', async (req, res) => {
-  const bolumler = await prisma.bagimsizBolum.findMany({
+  res.json(await prisma.bagimsizBolum.findMany({
     where: { binaId: id.parse(req.params.id) },
-    select: {
-      id: true,
-      daireNo: true,
-      adresKodu: true,
-      _count: { select: { sakinler: true, yeniBasvurular: { where: { durum: { in: ACIK_DURUMLAR } } } } },
-    },
+    select: { id: true, daireNo: true, adresKodu: true },
     orderBy: { id: 'asc' },
-  });
-  const giris = girisVarMi(req);
-  res.json(bolumler.map(({ _count, ...b }) => ({
-    ...b,
-    ...(giris && { dolu: _count.sakinler + _count.yeniBasvurular > 0 }),
-  })));
+  }));
 });
 
 // GET /api/adres/dogrula?adresKodu=...&enlem=...&boylam=...

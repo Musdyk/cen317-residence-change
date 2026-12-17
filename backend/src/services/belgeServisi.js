@@ -111,11 +111,11 @@ async function belgePdfUret({ belgeNo, tarih, kullanici, yeniAdres, eskiAdres, b
     .text(belgeNo, SOL + 14, y + 107, { width: 230, align: 'center', characterSpacing: 1.5 });
 
   doc.font('normal').fontSize(7.5).fillColor(RENK.gri)
-    .text('Belge sahibi yeni bir adres değişikliği yaptığında bu belge geçerliliğini yitirir. Güncel durumu doğrulama sayfasından kontrol edin.',
+    .text('Belge sahibinin bu adresteki kaydı sona erdiğinde belge geçerliliğini yitirir. Güncel durumu doğrulama sayfasından kontrol edin.',
       SOL, 784, { width: GENISLIK, align: 'center' });
 
   doc.end();
   return bitti;
 }
 
-module.exports = { belgePdfUret, dogrulamaAdresi };
+module.exports = { belgePdfUret };

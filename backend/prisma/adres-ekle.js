@@ -1,7 +1,32 @@
-// Adres verisini veritabanına ekler. Var olan sokaklara, kullanıcılara ve başvurulara dokunmaz;
-// yalnızca eksik sokakları binaları ve daireleriyle oluşturur. Tekrar çalıştırmak güvenlidir.
-// Kullanım: npm run db:adres-ekle
+// Eksik sokakları binaları ve daireleriyle ekler, var olan veriye dokunmaz (npm run db:adres-ekle).
+// Gerçek binalar adres-osm.json'dan (© OpenStreetMap, ODbL), kalan mahalleler adres-verisi.js'ten gelir.
 const { VERI, TIPLER } = require('./adres-verisi');
+const { mahalleler: osmMahalleler } = require('./adres-osm.json');
+
+const osmAnahtar = (il, ilce, mahalle) => `${il}|${ilce}|${mahalle}`;
+const OSM = new Map(osmMahalleler.map((m) => [osmAnahtar(m.il, m.ilce, m.mahalle), m]));
+
+// Yapay mahalle: binalar merkezin etrafına ~100 m aralıklarla yerleştirilir.
+function yapaySokaklar({ merkez, sokaklar, tip = 'standart' }) {
+  const { binalar, daireler } = TIPLER[tip];
+  return sokaklar.map((ad, s) => ({
+    ad,
+    binalar: binalar.map((no, b) => ({
+      no,
+      enlem: Number((merkez[0] + (s - 1) * 0.0012).toFixed(6)),
+      boylam: Number((merkez[1] + (b - (binalar.length - 1) / 2) * 0.0011).toFixed(6)),
+      daireler,
+    })),
+  }));
+}
+
+// Gerçek bina: daire numaraları 1'den daire sayısına kadar.
+function osmSokaklar(m) {
+  return m.sokaklar.map((s) => ({
+    ad: s.ad,
+    binalar: s.binalar.map((b) => ({ ...b, daireler: Array.from({ length: b.daire }, (_, i) => String(i + 1)) })),
+  }));
+}
 
 const BINA_KODU_ILK = 10000000;
 const BINA_KODU_ADIM = 37;
@@ -25,37 +50,34 @@ async function adresleriEkle(prisma) {
       const il = await bulVeyaOlustur(tx.il, { ad: ilAd });
       for (const [ilceAd, mahalleler] of Object.entries(ilceler)) {
         const ilce = await bulVeyaOlustur(tx.ilce, { ad: ilceAd, ilId: il.id });
-        for (const [mahalleAd, { merkez, sokaklar, tip = 'standart' }] of Object.entries(mahalleler)) {
+        for (const [mahalleAd, tanim] of Object.entries(mahalleler)) {
           const mahalle = await bulVeyaOlustur(tx.mahalle, { ad: mahalleAd, ilceId: ilce.id });
-          const { binalar, daireler } = TIPLER[tip];
-          for (const [s, sokakAd] of sokaklar.entries()) {
-            if (await tx.sokak.findFirst({ where: { ad: sokakAd, mahalleId: mahalle.id } })) continue;
-            const sokak = await tx.sokak.create({ data: { ad: sokakAd, mahalleId: mahalle.id } });
+          const osm = OSM.get(osmAnahtar(ilAd, ilceAd, mahalleAd));
+          for (const s of osm ? osmSokaklar(osm) : yapaySokaklar(tanim)) {
+            if (await tx.sokak.findFirst({ where: { ad: s.ad, mahalleId: mahalle.id } })) continue;
+            const sokak = await tx.sokak.create({ data: { ad: s.ad, mahalleId: mahalle.id } });
             eklenen.sokak++;
-            for (const [b, binaNo] of binalar.entries()) {
+            for (const b of s.binalar) {
               binaKodu += BINA_KODU_ADIM;
-              // Binalar mahalle merkezinin etrafına ~100 m aralıklarla yerleştirilir.
               await tx.bina.create({
                 data: {
-                  binaNo,
+                  binaNo: b.no,
                   binaKodu: String(binaKodu),
-                  enlem: Number((merkez[0] + (s - 1) * 0.0012).toFixed(6)),
-                  boylam: Number((merkez[1] + (b - (binalar.length - 1) / 2) * 0.0011).toFixed(6)),
+                  enlem: b.enlem,
+                  boylam: b.boylam,
                   sokakId: sokak.id,
-                  bolumler: {
-                    create: daireler.map((daireNo) => ({ daireNo, adresKodu: String((adresKodu += ADRES_KODU_ADIM)) })),
-                  },
+                  bolumler: { create: b.daireler.map((daireNo) => ({ daireNo, adresKodu: String((adresKodu += ADRES_KODU_ADIM)) })) },
                 },
               });
               eklenen.bina++;
-              eklenen.bolum += daireler.length;
+              eklenen.bolum += b.daireler.length;
             }
           }
         }
       }
     }
     return eklenen;
-  }, { timeout: 120000 });
+  }, { timeout: 300000 });
 }
 
 module.exports = { adresleriEkle };
